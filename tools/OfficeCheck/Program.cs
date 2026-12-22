@@ -4,6 +4,9 @@ using AgentDesk.Agents;
 using AgentDesk.Art;
 using AgentDesk.Office;
 
+// The setup script for a real cloud environment: dotnet run --project tools/OfficeCheck -- script <address>
+if (args is ["script", var topic]) { Console.WriteLine(CloudSessions.SetupScript(topic)); return 0; }
+
 int failed = 0, passed = 0;
 void Check(bool ok, string what) { if (ok) passed++; else { failed++; Console.WriteLine("FAIL " + what); } }
 
@@ -364,11 +367,68 @@ foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
     Check(Seen(false, false, 71, 69) == AgentState.Absent, "close: no process at all, no mini");
 }
 
+// ---- Which apps are open
+{
+    var finder = new PresenceFinder();
+    Presence Find(AgentKind a, (int, int, string)[] processes, (int, string)[] windows, double minutes = 0) => finder.Find(a,
+        new(processes.ToDictionary(p => p.Item1, p => (p.Item2, p.Item3)), windows.Select(w => new OpenWindow(w.Item1 * 10, w.Item1, w.Item2)).ToList()), now.AddMinutes(minutes));
+    (int, int, string) shell = (1, 0, "explorer.exe");
+    Check(Find(AgentKind.Codex, [shell, (2, 1, "Codex.exe"), (3, 2, "codex.exe")], [(2, "Codex")]) == Presence.Open, "open: app with a window");
+    Check(Find(AgentKind.Codex, [shell, (2, 1, "Codex.exe"), (3, 2, "codex.exe")], [(1, "Program Manager")]) == Presence.Background, "open: closed to the tray");
+    Check(Find(AgentKind.Codex, [shell, (3, 99, "codex.exe")], []) == Presence.Background, "open: helper left behind");
+    Check(Find(AgentKind.Codex, [shell, (4, 1, "cmd.exe"), (5, 4, "node.exe"), (3, 5, "codex.exe")], []) == Presence.Open, "open: cli in a terminal that is not its parent");
+    Check(Find(AgentKind.Claude, [shell, (4, 1, "Code.exe"), (3, 4, "claude.exe")], [(4, "x - Visual Studio Code")]) == Presence.Background, "open: editor extension");
+    Check(Find(AgentKind.Claude, [shell, (4, 1, "Code.exe"), (5, 4, "pwsh.exe"), (3, 5, "claude.exe")], [(4, "x")]) == Presence.Open, "open: terminal in an editor");
+    Check(Find(AgentKind.Grok, [shell, (6, 1, "chrome.exe")], [(6, "Ideas - Grok - Google Chrome")]) == Presence.Open, "open: browser tab");
+    Check(Find(AgentKind.Grok, [shell, (6, 1, "chrome.exe")], [(6, "News - Google Chrome")], 5) == Presence.Open, "open: another tab in front");
+    Check(Find(AgentKind.Grok, [shell, (6, 1, "chrome.exe")], [(6, "News - Google Chrome")], 40) == Presence.None, "open: tab forgotten");
+    Check(Find(AgentKind.Grok, [shell, (6, 1, "notepad.exe")], [(6, "Grok - Notepad")]) == Presence.None, "open: only browsers have tabs");
+    Check(Find(AgentKind.Grok, [shell, (6, 1, "msedge.exe")], [(6, "Grok")]) == Presence.Open && Find(AgentKind.Grok, [shell], []) == Presence.None, "open: web app, then closed");
+}
+
+// ---- Cloud sessions
+{
+    var board = new HookBoard();
+    var feed = new CloudSessions(board);
+    var t = DateTime.UtcNow;
+    string Sent(string e, double at, object? more = null)
+    {
+        var m = new Dictionary<string, object?> { ["t"] = new DateTimeOffset(t.AddSeconds(at)).ToUnixTimeMilliseconds(), ["s"] = "abc", ["e"] = e, ["cwd"] = "/" + Secret, ["prompt"] = Secret };
+        if (more is not null) foreach (var p in more.GetType().GetProperties()) m[p.Name] = p.GetValue(more);
+        return Line(new { id = "m1", @event = "message", message = Line(m) });
+    }
+    SessionReading One(double at) => board.Merge(AgentKind.Claude, [], t.AddSeconds(at)).Single();
+    Check(feed.Take("{\"id\":\"x\",\"event\":\"keepalive\"}", t) is null && feed.Take("junk", t) is null && feed.Take(Line(new { id = "m0", @event = "message", message = "hello" }), t) == "m0", "cloud: other lines");
+    feed.Take(Sent("UserPromptSubmit", 0), t);
+    Check(One(0) is { Phase: SessionPhase.Busy, Cloud: true, Folder: null } r0 && !r0.ToString().Contains(Secret), "cloud: busy, and nothing else gets in");
+    feed.Take(Sent("PermissionRequest", 10, new { k = "Bash", c = "11" }), t.AddSeconds(10));
+    Check(One(10) is { Phase: SessionPhase.Waiting, Detail: "approve Bash" }, "cloud: waiting");
+    feed.Take(Sent("PreToolUse", 5, new { k = "Edit", c = "12" }), t.AddSeconds(11));
+    Check(One(11).Phase == SessionPhase.Waiting, "cloud: a late message changes nothing");
+    feed.Take(Sent("PostToolUse", 20, new { k = "Bash", c = "11" }), t.AddSeconds(20));
+    Check(One(20).Phase == SessionPhase.Busy, "cloud: answered");
+
+    var tracker2 = new StatusTracker();
+    AgentState Seen(double at) => tracker2.Update(AgentKind.Claude, false, false, board.Merge(AgentKind.Claude, [], t.AddSeconds(at)), null, t.AddSeconds(at)).State;
+    Check(Seen(21) == AgentState.Busy, "cloud: works with no app on the PC");
+    tracker2.Update(AgentKind.Claude, true, false, [], null, t.AddSeconds(22));
+    Check(Seen(30) == AgentState.Busy, "cloud: closing the app changes nothing");
+    feed.Take(Sent("Stop", 40), t.AddSeconds(40));
+    Check(Seen(41) == AgentState.Done && Seen(60) == AgentState.Idle && Seen(110) == AgentState.Absent, "cloud: done, then leaves");
+    feed.Take(Sent("UserPromptSubmit", 200), t.AddSeconds(200));
+    Check(Seen(201) == AgentState.Busy && Seen(200 + 31 * 60) == AgentState.Absent, "cloud: a session that vanished is dropped");
+    feed.Take(Sent("StopFailure", 4000, new { x = "rate_limit", r = "hit your limit resets 6pm (UTC)" }), t.AddSeconds(4000));
+    Check(One(4001) is { Phase: SessionPhase.Limited, Limit: { Known: true, Until: { Hour: 18, Minute: 0 } } }, "cloud: limit in the cloud's time zone");
+    Check(!CloudSessions.IsValid("https://ntfy.sh/a'b$(x)long") && !CloudSessions.IsValid("https://ntfy.sh/longenough1\n") && CloudSessions.IsValid(CloudSessions.NewAddress()), "cloud: address is safe in a script");
+    var script = CloudSessions.SetupScript(CloudSessions.NewAddress()).Split('\n');
+    Check(script.Length <= 100 && script.All(l => l.Length <= 200), $"cloud: script fits ({script.Length} lines)");
+}
+
 // ---- Usage limit
 {
     var utc = TimeZoneInfo.ConvertTimeToUtc(new DateTime(2030, 12, 30, 15, 0, 0), TimeZoneInfo.Local);
     DateTime? Back(string message) => UsageLimit.Read(message, utc) is { Known: true } r ? r.Until.ToLocalTime() : null;
-    Check(Back("You've hit your session limit · resets 6pm (Europe/Bucharest)") == new DateTime(2030, 12, 30, 18, 0, 0), "limit: claude, today");
+    Check(Back("You've hit your session limit · resets 6pm") == new DateTime(2030, 12, 30, 18, 0, 0), "limit: claude, today");
     Check(Back("You've hit your weekly limit · resets Jan 2, 9:30am") == new DateTime(2031, 1, 2, 9, 30, 0), "limit: claude, next week");
     Check(Back("You’ve hit your usage limit. Visit https://x.y or try again at 9:49 AM.") == new DateTime(2030, 12, 31, 9, 49, 0), "limit: codex, tomorrow");
     Check(Back("or try again at Jan 3rd, 2031 12:05 AM.") == new DateTime(2031, 1, 3, 0, 5, 0), "limit: codex, dated");

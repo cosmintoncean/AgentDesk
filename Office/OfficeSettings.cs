@@ -22,6 +22,9 @@ internal sealed class OfficeSettings
     /// <summary>ntfy topic address for phone alerts. null is off.</summary>
     public string? PhoneAddress { get; set; }
 
+    /// <summary>ntfy topic address that cloud sessions report to. null is off.</summary>
+    public string? CloudAddress { get; set; }
+
     public static OfficeSettings Load()
     {
         OfficeSettings settings;

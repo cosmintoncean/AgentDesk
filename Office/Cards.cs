@@ -59,6 +59,7 @@ internal static class Cards
         panel.Children.Add(title);
         if (status.Detail is { } detail) Row(status.State == AgentState.Waiting ? "Reason" : "Doing", detail);
         if (status.Project is { } project) Row("Project", project);
+        if (status.Cloud) Row("Runs", "in the cloud");
         if (branch is not null) Row("Branch", branch);
         if (status.TaskSince is { } since) Row("This task", Duration(now - since));
         if (status.ResetsAt is { } reset) Row("Back at", OfficeSim.Clock(reset));

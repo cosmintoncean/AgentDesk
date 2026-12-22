@@ -11,6 +11,8 @@ public sealed record SessionReading(SessionPhase Phase, string? Detail, string? 
     public DateTime? Started { get; init; }
     /// <summary>Reported by a hook, so it is known rather than guessed.</summary>
     public bool Live { get; init; }
+    /// <summary>Runs in the cloud, so no process on this PC belongs to it.</summary>
+    public bool Cloud { get; init; }
     /// <summary>For <see cref="SessionPhase.Limited"/>: when work can go on.</summary>
     public (DateTime Until, bool Known)? Limit { get; init; }
     /// <summary>The newest finished test run in the log. Its agent is filled in later.</summary>

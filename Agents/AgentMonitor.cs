@@ -1,20 +1,20 @@
-using System.Diagnostics;
 using AgentDesk.Art;
 
 namespace AgentDesk.Agents;
 
 /// <summary>Polls processes and session logs. Call from one background thread at a time.</summary>
-public sealed class AgentMonitor(HookBoard hooks)
+public sealed class AgentMonitor(HookBoard hooks, Func<DesktopState> look)
 {
     private readonly SessionFolder claude = SessionFolder.Claude(), codex = SessionFolder.Codex();
     private readonly StatusTracker tracker = new();
+    private readonly PresenceFinder presence = new();
 
     public Dictionary<AgentKind, AgentStatus> Poll(IReadOnlyDictionary<AgentKind, bool?> forced)
     {
-        var names = ProcessNames();
+        var desktop = look();
         var now = DateTime.UtcNow;
         // A CLI installed through npm runs under one of these names instead of its own.
-        bool script = names.Any(n => n.Equals("node", StringComparison.OrdinalIgnoreCase) || n.Equals("bun", StringComparison.OrdinalIgnoreCase));
+        bool script = desktop.Processes.Values.Any(p => p.Name.ToLowerInvariant() is "node.exe" or "bun.exe");
         var result = new Dictionary<AgentKind, AgentStatus>();
         foreach (var agent in Enum.GetValues<AgentKind>())
         {
@@ -26,7 +26,13 @@ public sealed class AgentMonitor(HookBoard hooks)
                 _ => [],
             };
             var sessions = hooks.Merge(agent, logs, now);
-            bool running = names.Any(n => Matches(n, agent));
+            // An app closed to the tray, or a helper it left behind, only counts while it is working.
+            bool running = presence.Find(agent, desktop, now) switch
+            {
+                Presence.Open => true,
+                Presence.Background => sessions.Any(s => !s.Cloud && s.Phase is (SessionPhase.Busy or SessionPhase.Waiting)),
+                _ => false,
+            };
             result[agent] = tracker.Update(agent, running, script, sessions, forced.GetValueOrDefault(agent), now);
         }
         return result;
@@ -34,14 +40,4 @@ public sealed class AgentMonitor(HookBoard hooks)
 
     public static bool Matches(string processName, AgentKind agent) =>
         processName.Contains(agent.ToString(), StringComparison.OrdinalIgnoreCase);
-
-    private static List<string> ProcessNames()
-    {
-        var names = new List<string>();
-        foreach (var process in Process.GetProcesses())
-            using (process)
-                try { names.Add(process.ProcessName); }
-                catch (InvalidOperationException) { /* It has just exited. */ }
-        return names;
-    }
 }
