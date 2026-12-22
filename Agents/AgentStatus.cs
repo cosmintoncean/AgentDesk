@@ -21,13 +21,14 @@ public sealed record AgentStatus(AgentState State, string? Detail = null, string
     public DateTime? ResetsAt { get; init; }
     /// <summary>Reported by hooks rather than read from logs.</summary>
     public bool Live { get; init; }
+    public bool Cloud { get; init; }
 }
 
 /// <summary>Turns session readings into one state per agent, including the short Done state.</summary>
 public sealed class StatusTracker
 {
     public static readonly TimeSpan DoneTime = TimeSpan.FromSeconds(8), QuietAfter = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan LiveWithoutProcess = TimeSpan.FromMinutes(2), GoneAfter = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LiveWithoutProcess = TimeSpan.FromMinutes(2), GoneAfter = TimeSpan.FromSeconds(2), CloudStay = TimeSpan.FromMinutes(1);
 
     private sealed class Memory
     {
@@ -48,7 +49,7 @@ public sealed class StatusTracker
         // Once the agent's own process has gone, whatever its sessions said last no longer counts.
         if (running) m.RunningAt = now;
         else if (m.RunningAt is { } seen && now - seen > GoneAfter) (m.ClosedAt, m.RunningAt) = (now, null);
-        if (!running) sessions = sessions.Where(s => s.Time > m.ClosedAt).ToList();
+        if (!running) sessions = sessions.Where(s => s.Cloud || s.Time > m.ClosedAt).ToList();
 
         // A limit covers the whole account, so it ends at its reset time or when any session does work again.
         if (sessions.Where(s => s.Limit is not null).MaxBy(s => s.Time) is { Limit: { } limit } hit && !(m.Limit?.At >= hit.Time)) m.Limit = (hit.Time, limit.Until, limit.Known);
@@ -58,8 +59,9 @@ public sealed class StatusTracker
         // A waiting session matters most, then a busy one, then the newest.
         var lead = sessions.OrderBy(s => s.Phase switch { SessionPhase.Waiting => 0, SessionPhase.Busy => 1, _ => 2 })
             .ThenByDescending(s => s.Time).FirstOrDefault();
-        bool live = script && (sessions.Any(s => s.Live)
-            || lead is { Phase: SessionPhase.Busy or SessionPhase.Waiting } && now - lead.Time < LiveWithoutProcess);
+        bool live = script && sessions.Any(s => !s.Cloud && (s.Live || s.Phase is (SessionPhase.Busy or SessionPhase.Waiting) && now - s.Time < LiveWithoutProcess))
+            // A cloud session brings its mini in, and lets it go soon after it ends.
+            || sessions.Any(s => s.Cloud && (s.Phase is (SessionPhase.Busy or SessionPhase.Waiting) || now - s.Time < CloudStay));
 
         AgentState state;
         if (forced is { } f) state = f ? AgentState.Busy : AgentState.Idle;
@@ -90,6 +92,7 @@ public sealed class StatusTracker
             QuietMinutes = quiet >= QuietAfter ? (int)quiet.TotalMinutes : 0,
             ResetsAt = state == AgentState.Limited && m.Limit is { Known: true } r ? r.Until : null,
             Live = lead?.Live ?? false,
+            Cloud = lead?.Cloud ?? false,
         };
     }
 }

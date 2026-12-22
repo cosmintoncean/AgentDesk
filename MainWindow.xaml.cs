@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private readonly HookBoard hooks = new();
     private readonly HookServer server;
     private readonly AgentMonitor monitor;
+    private readonly CloudSessions cloud;
     private readonly Attention attention = new();
     private readonly CiWatcher ci = new();
     private readonly Recap recap = new(Path.Combine(OfficeSettings.Folder, "today.json"));
@@ -51,7 +52,8 @@ public partial class MainWindow : Window
     {
         this.settings = settings;
         server = new HookServer(hooks, settings.HookToken) { ApprovalsEnabled = settings.Approvals };
-        monitor = new AgentMonitor(hooks);
+        monitor = new AgentMonitor(hooks, Desktop.Read);
+        cloud = new CloudSessions(hooks);
         InitializeComponent();
         Office.Source = bitmap;
         ContextMenu = new ContextMenu();
@@ -71,9 +73,11 @@ public partial class MainWindow : Window
         approvals.SizeChanged += (_, _) => PlaceApprovals();
         // Hook events arrive on background threads.
         server.Changed += () => Dispatcher.BeginInvoke(Poll);
+        cloud.Changed += () => Dispatcher.BeginInvoke(Poll);
         server.ApprovalOpened += a => Dispatcher.BeginInvoke(() => { approvals.Add(a); PlaceApprovals(); });
         server.ApprovalClosed += a => Dispatcher.BeginInvoke(() => approvals.Remove(a));
         server.Start();
+        cloud.Follow(settings.CloudAddress);
         motion.Start();
         poll.Start();
         Step();
@@ -163,6 +167,7 @@ public partial class MainWindow : Window
     {
         recap.Save(DateTime.Now);
         server.Dispose();
+        cloud.Dispose();
     }
 
     // ---- Cards --------------------------------------------------------------------------------------------
@@ -283,6 +288,7 @@ public partial class MainWindow : Window
         Toggle("Remind me when an agent is stuck", settings.Reminders, on => settings.Reminders = on);
         Toggle("Watch GitHub CI", settings.WatchCi, on => settings.WatchCi = on);
         Toggle("Seasonal decorations", settings.Decorations, on => settings.Decorations = on);
+        Add("Claude cloud sessions…", () => new CloudWindow(settings, cloud).Show());
         Add("Phone alerts…", () => new PhoneWindow(settings).Show());
         menu.Items.Add(new Separator());
         Add($"Check for updates (version {AppUpdateService.CurrentText})", async () => Tell(await AppUpdateService.CheckNowAsync()));

@@ -19,7 +19,7 @@ public sealed record ApprovalAsk(AgentKind Agent, string SessionId, string Tool,
 /// </summary>
 public sealed partial class HookBoard
 {
-    private static readonly TimeSpan KeepOpen = TimeSpan.FromHours(2), KeepFinished = TimeSpan.FromMinutes(15), LateEvent = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan KeepOpen = TimeSpan.FromHours(2), KeepFinished = TimeSpan.FromMinutes(15), KeepCloud = TimeSpan.FromMinutes(30), LateEvent = TimeSpan.FromSeconds(1.5);
 
     private sealed class Session
     {
@@ -28,7 +28,7 @@ public sealed partial class HookBoard
         public DateTime Time, AskedAt, Ended = DateTime.MinValue;
         public bool Holding;
         public DateTime? Started;
-        public bool Closed;
+        public bool Closed, Cloud;
         public (DateTime Until, bool Known)? Limit;
     }
 
@@ -39,7 +39,7 @@ public sealed partial class HookBoard
     private readonly DateTime started = DateTime.UtcNow;
 
     /// <returns>The event, its session and its tool call, and an approval request when the event is one.</returns>
-    public (string Event, AgentKind Agent, string SessionId, string Call, ApprovalAsk? Ask)? Handle(AgentKind source, string json, DateTime now)
+    public (string Event, AgentKind Agent, string SessionId, string Call, ApprovalAsk? Ask)? Handle(AgentKind source, string json, DateTime now, bool cloud = false)
     {
         using var doc = JsonDocument.Parse(json);
         var e = doc.RootElement;
@@ -54,6 +54,9 @@ public sealed partial class HookBoard
         lock (gate)
         {
             if (!sessions.TryGetValue((agent, id), out var s)) sessions[(agent, id)] = s = new Session();
+            s.Cloud = cloud;
+            // Each event takes its own way through the network, so an older one can arrive last.
+            if (cloud && now < s.Time) return null;
             // A subagent can work in another folder, so only the main session names the project.
             if (Text(e, "agent_id") is null || s.Folder is null) s.Folder = Text(e, "cwd") ?? s.Folder;
             ApprovalAsk? ask = null;
@@ -139,7 +142,7 @@ public sealed partial class HookBoard
     {
         lock (gate)
         {
-            foreach (var key in sessions.Where(p => now - p.Value.Time > (p.Value.Phase is SessionPhase.Busy or SessionPhase.Waiting or SessionPhase.Limited ? KeepOpen : KeepFinished)).Select(p => p.Key).ToList())
+            foreach (var key in sessions.Where(p => now - p.Value.Time > (p.Value is { Cloud: true, Phase: SessionPhase.Busy } ? KeepCloud : p.Value.Phase is SessionPhase.Busy or SessionPhase.Waiting or SessionPhase.Limited ? KeepOpen : KeepFinished)).Select(p => p.Key).ToList())
                 sessions.Remove(key);
             var result = new List<SessionReading>();
             foreach (var log in logs)
@@ -154,7 +157,7 @@ public sealed partial class HookBoard
                 if (kind == agent && !s.Closed && !logs.Any(l => l.Id == id)) result.Add(Reading(id, s));
             return result;
         }
-        static SessionReading Reading(string id, Session s) => new(s.Phase, s.Detail, s.Folder, s.Time) { Id = id, Started = s.Started, Live = true, Limit = s.Phase == SessionPhase.Limited ? s.Limit : null };
+        static SessionReading Reading(string id, Session s) => new(s.Phase, s.Detail, s.Folder, s.Time) { Id = id, Started = s.Started, Live = true, Cloud = s.Cloud, Limit = s.Phase == SessionPhase.Limited ? s.Limit : null };
     }
 
     /// <summary>A test run can be seen by a hook and in the log, so each call counts once.</summary>

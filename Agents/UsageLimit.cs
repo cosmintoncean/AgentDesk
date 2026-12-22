@@ -13,8 +13,13 @@ public static partial class UsageLimit
     public static (DateTime Until, bool Known) Read(string? message, DateTime utc)
     {
         message ??= "";
-        if (Reset().Match(message) is { Success: true } m && Time(m, TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.Local)) is { } local)
-            return (TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeZoneInfo.Local), true);
+        if (Reset().Match(message) is { Success: true } m)
+        {
+            // Claude names the time zone, which differs from the PC's when the session runs in the cloud.
+            if (!m.Groups["zone"].Success || !TimeZoneInfo.TryFindSystemTimeZoneById(m.Groups["zone"].Value, out var zone)) zone = TimeZoneInfo.Local;
+            if (Time(m, TimeZoneInfo.ConvertTimeFromUtc(utc, zone)) is { } local)
+                return (TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), zone), true);
+        }
         return (utc + (Plan().IsMatch(message) ? PlanLimit : RateLimit), false);
     }
 
@@ -35,7 +40,7 @@ public static partial class UsageLimit
         return day.AddHours(hour).AddMinutes(minute);
     }
 
-    [GeneratedRegex(@"(?:resets|try again)\s+(?:at\s+|on\s+)?(?:(?<mon>[A-Z][a-z]{2})[a-z]*\s+(?<d>\d{1,2})(?:st|nd|rd|th)?,?(?:\s+(?<y>\d{4}),?)?(?:\s+at)?\s+)?(?<h>\d{1,2})(?::(?<m>\d{2}))?\s*(?<ap>[ap])m", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:resets|try again)\s+(?:at\s+|on\s+)?(?:(?<mon>[A-Z][a-z]{2})[a-z]*\s+(?<d>\d{1,2})(?:st|nd|rd|th)?,?(?:\s+(?<y>\d{4}),?)?(?:\s+at)?\s+)?(?<h>\d{1,2})(?::(?<m>\d{2}))?\s*(?<ap>[ap])m(?:\s*\((?<zone>[\w/+-]+)\))?", RegexOptions.IgnoreCase)]
     private static partial Regex Reset();
 
     [GeneratedRegex(@"(?:hit|reached) your|usage limit|usage credits", RegexOptions.IgnoreCase)]

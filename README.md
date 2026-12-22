@@ -30,6 +30,14 @@ When Claude or Codex asks for permission, a card beside the office shows the who
 
 Your other settings in those files are kept, and the first change leaves a copy named `.before-agentdesk`. Choose the menu item again to remove the hooks. Uninstalling removes them too. Reports go only to `127.0.0.1:47831` on this PC and must carry a secret kept in `%LOCALAPPDATA%\AgentDesk`. Prompts, replies, and tool output are not stored.
 
+### Claude cloud sessions
+
+Sessions on claude.ai/code run in the cloud, where Agent Desk cannot see them. **Right-click > Claude cloud sessions** gives you a setup script for your cloud environment and an address on [ntfy](https://ntfy.sh) through which new sessions then report. Allow the domain `ntfy.sh` in that environment.
+
+Reports hold an event name, the kind of tool, and when a usage limit resets. They never hold text, code, or project names. Anyone who knows the address can read them. The current tool is only reported every four minutes, to send few messages.
+
+**The free ntfy server is not dependable for this.** It takes 250 messages a day from each internet address, and cloud sessions share theirs with other people. Once those are used up, reports are lost until the next day, and a mini can stay at its desk for up to 30 minutes after its session has stopped. An ntfy server of your own avoids this. Put its address in the window before you copy the script.
+
 ## Alerts
 
 - An agent that needs you gets a sound and a flashing tray icon, then up to three reminders, five minutes apart. An agent that is working but silent for 15 minutes is mentioned once.
@@ -46,11 +54,12 @@ dotnet run
 
 ### How agent states are found
 
-An agent is in the office while a process with `codex`, `claude`, or `grok` in its name is running. For Codex and Claude Code, the end of each recent session log (`~/.codex/sessions`, `~/.claude/projects`) then shows whether it is working, waiting, or finished. The logs are only read. Bubbles use fixed activity text and the project folder name, never prompt or reply text.
+An agent is in the office while it has an open window, runs in a terminal, or has its page in a browser. An app closed to the tray, an editor extension, or a helper process left behind only counts while it is working. For Codex and Claude Code, the end of each recent session log (`~/.codex/sessions`, `~/.claude/projects`) then shows whether it is working, waiting, or finished. The logs are only read. Bubbles use fixed activity text and the project folder name, never prompt or reply text.
 
 Limits:
 
-- Without live updates, Grok only shows as idle while it runs.
+- Without live updates, Grok only shows as idle while it is open. In a browser, that is all any agent shows.
+- A browser tab is noticed once it is in front, and remembered for 30 minutes after that.
 - Logs do not record permission prompts directly. A file edit pending for over 10 seconds counts as waiting, as does a Codex command that asked for extra permissions. A Claude command awaiting permission looks like a running one.
 
 ### Check without Windows
