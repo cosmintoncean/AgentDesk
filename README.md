@@ -34,7 +34,9 @@ Your other settings in those files are kept, and the first change leaves a copy 
 
 Sessions on claude.ai/code run in the cloud, where Agent Desk cannot see them. **Right-click > Claude cloud sessions** gives you a setup script for your cloud environment and an address on [ntfy](https://ntfy.sh) through which new sessions then report. Allow the domain `ntfy.sh` in that environment.
 
-Reports hold an event name, the kind of tool, and when a usage limit resets. They never hold text, code, or project names. Anyone who knows the address can read them. The free server takes 250 messages a day, so the office learns of a start, a stop, or a question at once, but of the current tool only every four minutes.
+Reports hold an event name, the kind of tool, and when a usage limit resets. They never hold text, code, or project names. Anyone who knows the address can read them. The current tool is only reported every four minutes, to send few messages.
+
+**The free ntfy server is not dependable for this.** It takes 250 messages a day from each internet address, and cloud sessions share theirs with other people. Once those are used up, reports are lost until the next day, and a mini can stay at its desk for up to 30 minutes after its session has stopped. An ntfy server of your own avoids this. Put its address in the window before you copy the script.
 
 ## Alerts
 

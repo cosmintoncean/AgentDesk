@@ -115,7 +115,8 @@ public sealed partial class CloudSessions(HookBoard board) : IDisposable
 
     /// <summary>
     /// Setup script for a cloud environment. It sends event names, common tool names and the reset time of a limit. The
-    /// free ntfy server takes 250 messages a day, so tool calls are only reported every few minutes.
+    /// free ntfy server takes 250 messages a day from each address, which cloud sessions share with strangers, so tool
+    /// calls are only reported every few minutes.
     /// </summary>
     public static string SetupScript(string address) => IsValid(address) ? Setup.ReplaceLineEndings("\n").Replace("ADDRESS", address) : throw new ArgumentException("Not a topic address.");
 

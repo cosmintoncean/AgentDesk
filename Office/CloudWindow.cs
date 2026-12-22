@@ -31,7 +31,7 @@ internal sealed class CloudWindow : Window
         steps.Margin = new(0, 9, 0, 0);
         panel.Children.Add(steps);
         panel.Children.Add(address);
-        var privacy = Cards.Text("Reports go through that server. They say that a session works, waits or stops, and with which kind of tool. They never hold your text, code or project name. Anyone who knows the address can read them, so keep the random part.", Cards.Soft, 12);
+        var privacy = Cards.Text("Reports go through that server. They say that a session works, waits or stops, and with which kind of tool. They never hold your text, code or project name. Anyone who knows the address can read them, so keep the random part. The free ntfy server limits messages, so some can go missing.", Cards.Soft, 12);
         privacy.Margin = new(0, 6, 0, 0);
         panel.Children.Add(privacy);
         panel.Children.Add(note);
