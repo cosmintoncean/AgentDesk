@@ -29,6 +29,7 @@ public sealed partial class HookBoard
         public bool Holding;
         public DateTime? Started;
         public bool Closed;
+        public (DateTime Until, bool Known)? Limit;
     }
 
     private readonly object gate = new();
@@ -91,6 +92,10 @@ public sealed partial class HookBoard
                     }
                     break;
                 case "Stop": End(SessionPhase.Finished); break;
+                case "StopFailure" when Text(e, "error") is "rate_limit" or "billing_error":
+                    End(SessionPhase.Limited);
+                    s.Limit = UsageLimit.Read(Text(e, "last_assistant_message") ?? Text(e, "lastAssistantMessage"), now);
+                    break;
                 case "StopFailure" or "StopCancelled": End(SessionPhase.Idle); break;
                 case "SessionEnd":
                     End(SessionPhase.Idle);
@@ -134,20 +139,22 @@ public sealed partial class HookBoard
     {
         lock (gate)
         {
-            foreach (var key in sessions.Where(p => now - p.Value.Time > (p.Value.Phase is SessionPhase.Busy or SessionPhase.Waiting ? KeepOpen : KeepFinished)).Select(p => p.Key).ToList())
+            foreach (var key in sessions.Where(p => now - p.Value.Time > (p.Value.Phase is SessionPhase.Busy or SessionPhase.Waiting or SessionPhase.Limited ? KeepOpen : KeepFinished)).Select(p => p.Key).ToList())
                 sessions.Remove(key);
             var result = new List<SessionReading>();
             foreach (var log in logs)
             {
                 if (log.Check is { } check && check.Time > started) Report(check with { Agent = agent });
-                if (log.Id is null || !sessions.TryGetValue((agent, log.Id), out var s) || log.Time > s.Time.AddSeconds(2)) result.Add(log);
+                if (log.Id is null || !sessions.TryGetValue((agent, log.Id), out var s) || log.Time > s.Time.AddSeconds(2)
+                    // Codex sends no event for a turn that fails, so the end of a turn in the log always counts.
+                    || log.Time > s.Time && !s.Closed && log.Phase is (SessionPhase.Finished or SessionPhase.Idle or SessionPhase.Limited)) result.Add(log);
                 else if (!s.Closed) result.Add(Reading(log.Id, s) with { Folder = s.Folder ?? log.Folder });
             }
             foreach (var ((kind, id), s) in sessions)
                 if (kind == agent && !s.Closed && !logs.Any(l => l.Id == id)) result.Add(Reading(id, s));
             return result;
         }
-        static SessionReading Reading(string id, Session s) => new(s.Phase, s.Detail, s.Folder, s.Time) { Id = id, Started = s.Started, Live = true };
+        static SessionReading Reading(string id, Session s) => new(s.Phase, s.Detail, s.Folder, s.Time) { Id = id, Started = s.Started, Live = true, Limit = s.Phase == SessionPhase.Limited ? s.Limit : null };
     }
 
     /// <summary>A test run can be seen by a hook and in the log, so each call counts once.</summary>

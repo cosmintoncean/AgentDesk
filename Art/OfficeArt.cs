@@ -9,7 +9,11 @@ namespace AgentDesk.Art;
 
 public enum AgentKind { Codex, Claude, Grok }
 
-public enum MiniPose { Stand, Walk, Work, Wait, Done }
+/// <summary>
+/// Stand, Phone, Coffee and Stretch turn to the viewer by themselves. Game, Phone and Sleep also work at the desk, and
+/// Sit, Phone and Sleep on the sofa.
+/// </summary>
+public enum MiniPose { Stand, Walk, Work, Wait, Done, Game, Phone, Sleep, Sit, Coffee, Stretch, Gaze }
 
 /// <summary>Short reaction to a test or CI result.</summary>
 public enum Mood { None, Cheer, Slump }
@@ -27,6 +31,8 @@ public sealed record Mini(AgentKind Agent, double X, double Y, Facing Facing, Mi
 {
     /// <summary>Sits on the station stool. Use the position from <see cref="OfficeLayout.Seat"/>.</summary>
     public bool Seated { get; init; }
+    /// <summary>Sits on the sofa. Use a position from <see cref="OfficeLayout.Sofa"/>.</summary>
+    public bool Couch { get; init; }
     /// <summary>Second mini of the same kind: same hoodie, hood up.</summary>
     public bool Extra { get; init; }
     public bool Blink { get; init; }
@@ -63,6 +69,20 @@ public static class OfficeLayout
         _ => new(170, 74, Facing.PlusY),
     };
 
+    public static Spot Sofa(int seat) => new(21, seat == 0 ? 104 : 122, Facing.PlusX);
+
+    public static Spot Coffee => new(140, 111, Facing.PlusY);
+
+    /// <summary>In front of a window. The windows stay on the back wall when the furniture turns.</summary>
+    public static Spot Window(OfficeView view, bool second) =>
+        view.FlipY ? new(second ? 96 : 118, second ? 132 : 128, Facing.PlusY) : new(second ? 122 : 70, 32, Facing.MinusY);
+
+    public static Spot Whiteboard(OfficeView view) => view.FlipY ? new(170, 92, Facing.PlusX) : new(14, 38, Facing.MinusX);
+
+    /// <summary>Two spots for a chat, facing each other on screen.</summary>
+    public static Spot Chat(OfficeView view, bool second) =>
+        second ? new(78, 84, view.FlipY ? Facing.PlusX : Facing.PlusY) : new(64, 98, view.FlipY ? Facing.PlusY : Facing.PlusX);
+
     /// <summary>Just outside the door, hidden by the wall. The wall door is fixed, so this depends on the view.</summary>
     public static Spot Outside(OfficeView view) =>
         view.FlipY ? new(SizeX + 16, AisleY, Facing.MinusX) : new(-16, AisleY, Facing.PlusX);
@@ -70,6 +90,7 @@ public static class OfficeLayout
     /// <summary>Walk from one spot to another along the aisle. Straight segments, clear of furniture.</summary>
     public static IReadOnlyList<Spot> Route(Spot from, Spot to)
     {
+        if (Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) < 0.01) return [to];
         var points = new List<Spot> { from };
         void Go(double x, double y)
         {
@@ -78,8 +99,14 @@ public static class OfficeLayout
             points.Add(new(x, y, Heading(x - last.X, y - last.Y)));
         }
         // Stools stand between the seat and the desk only, so leaving a seat straight to the aisle is clear.
-        Go(from.X, AisleY);
-        Go(to.X, AisleY);
+        // The sofa is reached from the gap between it and the coffee table.
+        const double gap = 30;
+        bool Sofa(Spot s) => s is { X: < 24, Y: > 88 };
+        if (Sofa(from)) Go(gap, from.Y);
+        double x = Sofa(to) ? gap : to.X;
+        Go(points[^1].X, AisleY);
+        Go(x, AisleY);
+        Go(x, to.Y);
         Go(to.X, to.Y);
         points[^1] = to;
         return points;
@@ -136,7 +163,7 @@ public sealed partial class OfficeArt
         Lights(tick);
 
         foreach (AgentKind agent in Enum.GetValues<AgentKind>())
-            Screen(agent, minis.Any(m => m.Agent == agent && m.Seated), tick);
+            Screen(agent, minis.FirstOrDefault(m => m.Agent == agent && m.Seated)?.Pose, tick);
         foreach (var m in minis)
             if (m is { Seated: true, Extra: false } && !string.IsNullOrWhiteSpace(m.Plate)) Nameplate(m.Agent, m.Plate.Trim());
         for (int i = 0; i < minis.Count; i++)
@@ -430,13 +457,15 @@ public sealed partial class OfficeArt
         return m == '.' ? 0 : a == AgentKind.Grok ? (m == '1' ? 0xFF8D93A8 : White) : Palette.Of(a).LogoMain;
     }
 
-    private void Screen(AgentKind a, bool on, int tick)
+    private void Screen(AgentKind a, MiniPose? pose, int tick)
     {
+        bool on = pose is not (null or MiniPose.Phone or MiniPose.Sleep);
         int c = OfficeLayout.StationX(a);
         uint tint = Palette.Of(a).Accent;
         PanelY(c - 12, c + 12, 10, true, 18, 32, (x, up) =>
         {
             if (!on) return x + up is 24 or 25 or 28 ? 0xFF41405F : 0xFF35344F;
+            if (pose == MiniPose.Game) return GamePixel(x, up, tick, tint);
             int row = 13 - up;
             if (row == 0) return tint;
             if (row % 2 == 1 || x == 0 || x > 22) return 0xFF17172A;
@@ -556,19 +585,20 @@ public sealed partial class OfficeArt
         Array.Clear(sprite);
         var p = Palette.Of(m.Agent);
         Facing f = Turn(m.Facing);
-        // Standing minis face the camera from every corner.
-        if (m.Pose == MiniPose.Stand && !m.Seated && f is Facing.MinusX or Facing.MinusY) f = (Facing)(((int)f + 2) % 4);
+        // Standing minis face the camera from every corner, and so does one who turns round with a phone.
+        bool toViewer = m.Pose is MiniPose.Stand or MiniPose.Phone or MiniPose.Coffee or MiniPose.Stretch;
+        if (toViewer && !m.Couch && f is (Facing.MinusX or Facing.MinusY)) f = (Facing)(((int)f + 2) % 4);
         bool towards = f is Facing.PlusX or Facing.PlusY;
         // Sprites are drawn looking to the viewer's right, then mirrored. Logos go on last, unmirrored.
         bool mirror = f is Facing.PlusY or Facing.MinusX;
-        bool waiting = m.Pose == MiniPose.Wait, typing = m.Pose == MiniPose.Work;
+        bool waiting = m.Pose == MiniPose.Wait, typing = m.Pose is MiniPose.Work or MiniPose.Game, stretch = m.Pose == MiniPose.Stretch, sits = m.Seated || m.Couch, asleep = m.Pose == MiniPose.Sleep;
         int step = m.Pose == MiniPose.Walk ? tick & 3 : 0;
         int bob = m.Pose == MiniPose.Walk ? step & 1 : m.Pose == MiniPose.Done || m.Mood == Mood.Cheer ? (tick / 2) & 1 : 0;
         uint shade = Shade(p.Hoodie, .8), deep = Shade(p.Hoodie, .66), light = Shade(p.Hoodie, 1.12);
 
         // Legs. Row numbers count down the sprite; Foot is the first row below the shoes.
-        int hip = m.Seated ? Foot : Foot - 5;
-        if (m.Seated)
+        int hip = sits ? Foot : Foot - 5;
+        if (sits)
         {
             Fill(Mid - 4, Foot - 1, 9, 2, p.Pants);
             if (towards) { Fill(Mid - 4, Foot + 1, 3, 3, p.Pants); Fill(Mid + 2, Foot + 1, 3, 3, p.Pants); Fill(Mid - 4, Foot + 4, 4, 1, p.Shoes); Fill(Mid + 2, Foot + 4, 4, 1, p.Shoes); }
@@ -595,7 +625,7 @@ public sealed partial class OfficeArt
         void Arm(bool right)
         {
             int x = right ? Mid + 6 : Mid - 7, inner = right ? Mid + 5 : Mid - 5;
-            if (waiting && right) return;
+            if (waiting && right || stretch) return;
             uint c = right ? shade : light;
             int swing = m.Pose == MiniPose.Walk ? (step == 1 ? 1 : step == 3 ? -1 : 0) * (right ? 1 : -1) : 0;
             if (typing)
@@ -617,7 +647,7 @@ public sealed partial class OfficeArt
         bool face = towards || waiting;
         string[] head = face ? (m.Extra ? Palette.HoodFront : p.Front) : m.Extra ? Palette.HoodBack : p.Back;
         // A failed test hangs the head a little.
-        int top = body - head.Length + (m.Mood == Mood.Slump ? 2 : 1);
+        int top = body - head.Length + (asleep ? 4 : m.Mood == Mood.Slump || m.Pose == MiniPose.Phone ? 2 : 1);
         for (int y = 0; y < head.Length; y++)
             for (int x = 0; x < 13; x++)
             {
@@ -628,14 +658,14 @@ public sealed partial class OfficeArt
                     'c' => p.Hoodie, 'C' => light, 'q' => shade,
                     'e' => Ink, _ => 0u,
                 };
-                if (head[y][x] == 'e' && m.Blink) c = y > 0 && head[y - 1][x] == 'e' ? Ink : p.Skin;
+                if (head[y][x] == 'e' && (m.Blink || asleep)) c = y > 0 && head[y - 1][x] == 'e' ? Ink : p.Skin;
                 Dot(Mid - 6 + x, top + y, c);
             }
         if (ambience.Season == Season.Winter) SantaHat(top);
         if (face)
         {
             uint mouth = 0xFF8C3B45;
-            if (m.Talk && m.Pose is MiniPose.Work or MiniPose.Wait) Fill(Mid + 1, top + 9 + (tick / 2 & 1), 2, 2 - (tick / 2 & 1), mouth);
+            if (m.Talk && m.Pose is MiniPose.Work or MiniPose.Wait or MiniPose.Stand) Fill(Mid + 1, top + 9 + (tick / 2 & 1), 2, 2 - (tick / 2 & 1), mouth);
             else if (m.Pose == MiniPose.Done) { Dot(Mid, top + 9, mouth); Dot(Mid + 3, top + 9, mouth); Fill(Mid + 1, top + 10, 2, 1, mouth); }
             else Fill(Mid + 1, top + 10, 2, 1, Shade(p.Skin, .62));
         }
@@ -654,11 +684,13 @@ public sealed partial class OfficeArt
             Dot(Mid + 9 + wave, body - 13, p.Skin);
         }
 
+        if (stretch) DrawStretch(body, tick, p.Hoodie, shade, deep, p.Skin);
+
         var (wx, wy) = Turn(m.X, m.Y);
         int sx = (int)Math.Round(OriginX + wx - wy), ground = (int)Math.Round(OriginY + (wx + wy) / 2);
-        if (!m.Seated) MiniShadow(sx, ground, (float)(wx + wy));
-        int baseRow = ground - (m.Seated ? 6 : 0);
-        float near = (float)(wx + wy) + 4 + (m.Seated ? 6 : 0);
+        if (!sits) MiniShadow(sx, ground, (float)(wx + wy));
+        int baseRow = ground - (m.Couch ? 10 : m.Seated ? 6 : 0);
+        float near = (float)(wx + wy) + 4 + (m.Couch ? 16 : m.Seated ? 6 : 0);
 
         // A dark outline one pixel wide keeps the mini readable on any furniture.
         for (int y = 0; y < SpriteH; y++)
@@ -679,6 +711,8 @@ public sealed partial class OfficeArt
                 int row = body + 2 + y;
                 Plot(sx + x - 3, baseRow + row - Foot, near + Foot - row + .5f, mark == '1' ? p.LogoMain : p.LogoLight);
             }
+        DrawProps(m, sx, baseRow + body - Foot, near + 8, mirror, tick);
+        if (asleep) DrawSnooze(sx, baseRow + top - Foot, near, tick);
         DrawMood(m.Mood, sx, baseRow + top - Foot, near, tick);
     }
 
@@ -736,6 +770,7 @@ public sealed partial class OfficeArt
             {
                 MiniPose.Wait => (0xFFFFCB57u, 0xFF3B2408u),
                 MiniPose.Done => (0xFF8FE3AEu, 0xFF0F3B25u),
+                MiniPose.Game or MiniPose.Phone or MiniPose.Sleep when m.Seated => (0xFFCFC8E8u, 0xFF2B2A40u),
                 _ => (0xFFFBF8FFu, 0xFF2B2A40u),
             };
             int tail = Math.Clamp(cx, x + 4, x + w - 5);

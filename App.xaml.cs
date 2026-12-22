@@ -56,11 +56,11 @@ public partial class App : System.Windows.Application
         if (window.IsVisible) window.Hide(); else window.Show();
     }
 
-    private void OnAgentWaiting(string agent)
+    private void OnAgentWaiting(string text)
     {
         System.Media.SystemSounds.Exclamation.Play();
         if (window is { IsVisible: false }) window.Show();
-        if (tray is not null) tray.Text = $"Agent Desk: {agent} needs you";
+        if (tray is not null) tray.Text = "Agent Desk: " + text;
         flashesLeft = 16;
         flash.Start();
     }

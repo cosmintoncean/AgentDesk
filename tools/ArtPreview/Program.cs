@@ -50,6 +50,28 @@ foreach (var (name, view) in views)
         Png.Write(Path.Combine(dir, $"{name}-{when}.png"), px, W, H, 2);
     }
 
+// Pastimes, and what an agent does at its limit.
+Mini Rest(AgentKind a, Spot s, MiniPose pose, bool couch = false) => new(a, s.X, s.Y, s.Facing, pose) { Couch = couch, Bubble = pose == MiniPose.Sleep ? null : "idle" };
+foreach (var (name, view) in views)
+    foreach (var (scene, minis) in new[]
+    {
+        ("limit", new[] { Seat(Codex, MiniPose.Game, "limit until 21:49"), Seat(Claude, MiniPose.Phone, "limit until 18:00"), Seat(Grok, MiniPose.Sleep, "limit reached") }),
+        ("rest1", [Rest(Codex, OfficeLayout.Sofa(0), MiniPose.Sit, true), Rest(Claude, OfficeLayout.Sofa(1), MiniPose.Sleep, true), Rest(Grok, OfficeLayout.Coffee, MiniPose.Coffee)]),
+        ("rest2", [Rest(Codex, OfficeLayout.Window(view, true), MiniPose.Gaze), Rest(Claude, OfficeLayout.Whiteboard(view), MiniPose.Gaze), Idle(Grok, "idle") with { Pose = MiniPose.Stretch }]),
+        ("rest3", [Rest(Codex, OfficeLayout.Chat(view, false), MiniPose.Stand) with { Talk = true }, Rest(Claude, OfficeLayout.Chat(view, true), MiniPose.Stand), Rest(Grok, OfficeLayout.Sofa(0), MiniPose.Phone, true)]),
+    })
+    {
+        uint[] px = art.Render(minis, view, 0, 11, new Ambience(14, Season.None), rows);
+        if (px.Any(p => p >> 24 is not (0 or 255))) { bad++; Console.WriteLine($"{name}/{scene}: partial alpha"); }
+        for (int i = 0; i < minis.Length; i++)
+        {
+            int area = 0;
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (art.HitTest(x, y) == i) area++;
+            if (area < 200) { bad++; Console.WriteLine($"{name}/{scene}: {minis[i].Agent} has only {area} clickable pixels"); }
+        }
+        Png.Write(Path.Combine(dir, $"{name}-{scene}.png"), px, W, H, 2);
+    }
+
 // Outside minis must be hidden by the wall, in every view.
 foreach (var (name, view) in views)
 {

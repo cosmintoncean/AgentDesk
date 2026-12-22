@@ -21,6 +21,8 @@ int clicked = art.HitTest(x / 2, y / 2);
 | Entering, leaving | `Walk` along `OfficeLayout.Route` to or from `OfficeLayout.Outside(view)`, with the door open |
 | Idle | `Stand` at `OfficeLayout.Idle(agent)` |
 | Busy, Waiting, Done | `Work`, `Wait`, `Done` at `OfficeLayout.Seat(agent)` with `Seated = true` |
+| Out of usage | `Game`, `Phone` or `Sleep` at the seat |
+| Idle pastimes | `Sit`, `Phone`, `Sleep` with `Couch = true` at `OfficeLayout.Sofa`; `Coffee`, `Gaze`, `Stretch`, `Phone` standing |
 | Second session | `Extra = true` at `OfficeLayout.Idle(agent, extra: true)`; `Badge` shows +N |
 | Test or CI result | `Mood` = `Cheer` or `Slump` for a few seconds |
 | Project at the desk | `Plate`, shown while seated |

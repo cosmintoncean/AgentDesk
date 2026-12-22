@@ -72,7 +72,7 @@ finally { Directory.Delete(dir, true); }
 // ---- States
 var tracker = new StatusTracker();
 SessionReading S(SessionPhase p, string? d = null) => new(p, d, "proj", now);
-AgentState State(bool running, bool? forced, double at, params SessionReading[] s) => tracker.Update(AgentKind.Claude, running, s, forced, now.AddSeconds(at)).State;
+AgentState State(bool running, bool? forced, double at, params SessionReading[] s) => tracker.Update(AgentKind.Claude, running, true, s, forced, now.AddSeconds(at)).State;
 Check(State(false, null, 0) == AgentState.Absent, "absent");
 Check(State(true, null, 0) == AgentState.Idle, "open without session is idle");
 Check(State(true, null, 0, S(SessionPhase.Finished)) == AgentState.Idle, "finished before launch is not done");
@@ -117,7 +117,7 @@ foreach (var view in new OfficeView[] { new(false, false), new(true, false), new
     Run(12);
     foreach (var a in Enum.GetValues<AgentKind>())
         Check(Main(a) is { Seated: true, Pose: MiniPose.Work, Badge: 2, Bubble: "editing files" }, $"{view}: {a} works");
-    Check(sim.Minis().Count(m => m is { Extra: true, Pose: MiniPose.Stand, Bubble: null }) == 3, $"{view}: extras in the office");
+    Check(sim.Minis().Count(m => m is { Extra: true, Pose: MiniPose.Stand or MiniPose.Phone or MiniPose.Stretch, Bubble: null }) == 3, $"{view}: extras in the office");
     Check(sim.Door == 0, $"{view}: door closed again");
     sim.SetView(view with { FlipY = !view.FlipY });
     Check(sim.Minis().TrueForAll(m => m.Pose != MiniPose.Walk), $"{view}: nobody gets up when the office turns");
@@ -295,7 +295,7 @@ foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
 {
     var waits = new StatusTracker();
     var attention = new Attention();
-    AgentStatus At2(SessionPhase phase, double minutes, double last) => waits.Update(AgentKind.Claude, true, [new(phase, "x", "/a", now.AddMinutes(last)) { Id = "1" }], null, now.AddMinutes(minutes));
+    AgentStatus At2(SessionPhase phase, double minutes, double last) => waits.Update(AgentKind.Claude, true, false, [new(phase, "x", "/a", now.AddMinutes(last)) { Id = "1" }], null, now.AddMinutes(minutes));
     Alert Ask(AgentStatus s, double minutes) => attention.Update(AgentKind.Claude, s, 5, now.AddMinutes(minutes));
     var alerts = new List<Alert>();
     for (int m = 0; m <= 40; m++) alerts.Add(Ask(At2(SessionPhase.Waiting, m, 0), m));
@@ -350,6 +350,95 @@ foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
     Version built = new(1, 1, 0, 0);
     Check(AgentDesk.UpdateVersion.IsNewer("v1.1.1", built) && AgentDesk.UpdateVersion.IsNewer("v1.10", built), "newer release");
     Check(!AgentDesk.UpdateVersion.IsNewer("v1.1.0", built) && !AgentDesk.UpdateVersion.IsNewer("v1.0.0", built) && !AgentDesk.UpdateVersion.IsNewer("nightly", built) && !AgentDesk.UpdateVersion.IsNewer(null, built), "same, older and odd tags");
+}
+
+// ---- Closing an app
+{
+    var t = new StatusTracker();
+    AgentState Seen(bool running, bool script, double at, double last, SessionPhase phase = SessionPhase.Busy) =>
+        t.Update(AgentKind.Codex, running, script, [new(phase, "x", "/a", now.AddSeconds(last)) { Id = "1", Live = true }], null, now.AddSeconds(at)).State;
+    Check(Seen(true, true, 0, 0) == AgentState.Busy && Seen(false, true, 1, 0) == AgentState.Busy, "close: one missed look is not a close");
+    Check(Seen(false, true, 4, 0) == AgentState.Absent, "close: a killed app leaves at once, even in mid-task");
+    Check(Seen(false, true, 60, 0, SessionPhase.Waiting) == AgentState.Absent, "close: and stays away");
+    Check(Seen(false, true, 70, 69) == AgentState.Busy, "close: new work under another process name counts");
+    Check(Seen(false, false, 71, 69) == AgentState.Absent, "close: no process at all, no mini");
+}
+
+// ---- Usage limit
+{
+    var utc = TimeZoneInfo.ConvertTimeToUtc(new DateTime(2030, 12, 30, 15, 0, 0), TimeZoneInfo.Local);
+    DateTime? Back(string message) => UsageLimit.Read(message, utc) is { Known: true } r ? r.Until.ToLocalTime() : null;
+    Check(Back("You've hit your session limit · resets 6pm (Europe/Bucharest)") == new DateTime(2030, 12, 30, 18, 0, 0), "limit: claude, today");
+    Check(Back("You've hit your weekly limit · resets Jan 2, 9:30am") == new DateTime(2031, 1, 2, 9, 30, 0), "limit: claude, next week");
+    Check(Back("You’ve hit your usage limit. Visit https://x.y or try again at 9:49 AM.") == new DateTime(2030, 12, 31, 9, 49, 0), "limit: codex, tomorrow");
+    Check(Back("or try again at Jan 3rd, 2031 12:05 AM.") == new DateTime(2031, 1, 3, 0, 5, 0), "limit: codex, dated");
+    Check(Back("Request rejected (429)") is null && Back("resets 3:99pm") is null, "limit: no time given");
+
+    string broke = Line(new { timestamp = At(1), type = "event_msg", payload = new { type = "task_complete", error = new { message = "try again at 9:49 PM. " + Secret, codex_error_info = "usage_limit_exceeded" } } });
+    var codexLimit = SessionLog.ReadCodex([meta, Event("task_started"), broke], now);
+    Check(codexLimit is { Phase: SessionPhase.Limited, Limit.Known: true } && !codexLimit.ToString().Contains(Secret), "limit: codex log");
+    string Failed(string error) => Line(new { type = "assistant", timestamp = At(1), isApiErrorMessage = true, error, message = new { stop_reason = "stop_sequence", content = new[] { text } } });
+    Check(SessionLog.ReadClaude([User(Secret), Failed("rate_limit")], now)?.Phase == SessionPhase.Limited, "limit: claude log");
+    Check(SessionLog.ReadClaude([User(Secret), Failed("server_error")], now)?.Phase == SessionPhase.Idle, "a failed turn is not done");
+
+    var board = new HookBoard();
+    board.Handle(AgentKind.Codex, Hook("UserPromptSubmit"), now);
+    var fast = new SessionReading(SessionPhase.Limited, null, "/a", now.AddSeconds(.1)) { Id = "s1", Limit = (now.AddHours(2), true) };
+    Check(board.Merge(AgentKind.Codex, [fast], now.AddSeconds(1)).Single().Phase == SessionPhase.Limited, "limit: codex says it only in the log");
+    board.Handle(AgentKind.Claude, Hook("StopFailure", new { error = "rate_limit", last_assistant_message = "resets 6pm" }), now);
+    Check(board.Merge(AgentKind.Claude, [], now).Single() is { Phase: SessionPhase.Limited, Limit.Known: true }, "limit: claude hook");
+
+    var t = new StatusTracker();
+    var bell = new Attention();
+    AgentStatus Step(double minutes, params SessionReading[] s) => t.Update(AgentKind.Codex, true, false, s, null, now.AddMinutes(minutes));
+    var first = Step(1, fast);
+    Check(first.State == AgentState.Limited && first.ResetsAt == now.AddHours(2), "limit: state and reset time");
+    Check(bell.Update(AgentKind.Codex, first, 5, now) == Alert.Limited && bell.Update(AgentKind.Codex, Step(30, fast), 5, now.AddMinutes(30)) == Alert.None, "limit: one alert");
+    Check(Step(90).State == AgentState.Limited, "limit: outlives the session log");
+    Check(Step(121, fast).State == AgentState.Idle, "limit: over at the reset time");
+    t = new StatusTracker();
+    Step(1, fast);
+    Check(Step(20, fast, new SessionReading(SessionPhase.Busy, "x", "/b", now.AddMinutes(19))).State == AgentState.Busy, "limit: over when work goes on");
+    Check(Step(21, fast).State == AgentState.Idle, "limit: and does not come back by itself");
+    Check(OfficeSim.BubbleText(new(AgentState.Limited)) == "limit reached" && OfficeSim.BubbleText(new(AgentState.Limited) { ResetsAt = DateTime.UtcNow.AddHours(1) }).StartsWith("limit until "), "limit: bubble");
+}
+
+// ---- Pastimes: an hour of idling and limits in every corner
+// More seeds: dotnet run --project tools/OfficeCheck -- 40
+int seeds = args.Length > 0 ? int.Parse(args[0]) : 3;
+foreach (int seed in Enumerable.Range(1, seeds))
+foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
+{
+    var sim = new OfficeSim(seed);
+    sim.SetView(view);
+    (double X0, double Y0, double X1, double Y1, string Name)[] furniture = [(4, 90, 16, 136, "sofa"), (37, 102, 53, 124, "table"), (130, 121, 164, 135, "kitchen"),
+        (22, 3, 66, 26, "desk 1"), (74, 3, 118, 26, "desk 2"), (126, 3, 170, 26, "desk 3")];
+    foreach (var a in Enum.GetValues<AgentKind>()) sim.SetStatus(a, new(AgentState.Idle, null, "proj", 2));
+    var seen = new HashSet<(MiniPose, bool)>();
+    var clash = new HashSet<string>();
+    bool talked = false, napBubble = false;
+    for (int i = 0; i < 36000; i++)
+    {
+        sim.Advance(.1);
+        if (i == 24000) sim.SetStatus(AgentKind.Claude, new(AgentState.Limited));
+        var all = sim.Minis();
+        foreach (var m in all)
+        {
+            seen.Add((m.Pose, m.Seated || m.Couch));
+            talked |= m.Talk && m.Pose == MiniPose.Stand;
+            napBubble |= m is { Couch: true, Pose: MiniPose.Sleep, Bubble: not null };
+            foreach (var f in furniture) if (!m.Seated && m.X > f.X0 && m.X < f.X1 && m.Y > f.Y0 && m.Y < f.Y1) clash.Add($"{m.Agent} in {f.Name}");
+            foreach (var n in all) if (n != m && m.Pose != MiniPose.Walk && n.Pose != MiniPose.Walk && Math.Abs(n.X - n.Y - m.X + m.Y) < 12 && Math.Abs(n.X + n.Y - m.X - m.Y) / 2 < 18) clash.Add($"{m.Agent} on {n.Agent} {m.Pose} {n.Pose}");
+        }
+        if (i % 500 == 0) art.Render(all, view, sim.Door, sim.Tick);
+    }
+    Check(clash.Count == 0, $"{view} seed {seed}: {string.Join(", ", clash)}");
+    foreach (var want in new[] { (MiniPose.Stand, false), (MiniPose.Phone, false), (MiniPose.Phone, true), (MiniPose.Sit, true), (MiniPose.Coffee, false), (MiniPose.Stretch, false), (MiniPose.Gaze, false), (MiniPose.Sleep, true), (MiniPose.Game, true) })
+        Check(seen.Contains(want), $"{view} seed {seed}: never saw {want}");
+    Check(talked && !napBubble, $"{view}: chats, and sleeps without a bubble");
+    sim.SetStatus(AgentKind.Claude, new(AgentState.Busy, "thinking"));
+    sim.Advance(.1);
+    Check(sim.Minis().Find(m => m.Agent == AgentKind.Claude && !m.Extra) is { Pose: MiniPose.Work, Seated: true }, $"{view}: wakes up when work resumes");
 }
 
 // ---- Reactions
