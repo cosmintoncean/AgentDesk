@@ -1,3 +1,6 @@
+# Builds the ZIP installer. Without -Version the version in OnScreenAgents.csproj is used.
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
+
 $ErrorActionPreference = 'Stop'
 
 $projectRoot = $PSScriptRoot
@@ -8,13 +11,16 @@ $installerZip = Join-Path $projectRoot 'dist\AgentDesk-Installer.zip'
 Remove-Item -LiteralPath (Join-Path $projectRoot 'dist') -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $publishDir, $packageDir | Out-Null
 
+$versionArgs = if ($Version) { @("-p:Version=$Version") } else { @() }
+
 dotnet publish (Join-Path $projectRoot 'OnScreenAgents.csproj') `
   --configuration Release `
   --runtime win-x64 `
   --self-contained true `
   --output $publishDir `
   -p:PublishSingleFile=true `
-  -p:IncludeAllContentForSelfExtract=true
+  -p:IncludeAllContentForSelfExtract=true `
+  @versionArgs
 
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 

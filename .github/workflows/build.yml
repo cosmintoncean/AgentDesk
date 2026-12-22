@@ -1,0 +1,38 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --project tools/OfficeCheck
+      - run: dotnet run --project tools/ArtPreview -- Assets/comaapps-logo.png preview
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet publish OnScreenAgents.csproj --configuration Release --runtime win-x64 --self-contained true --output dist/payload -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -warnaserror
+      - run: choco install innosetup --yes --no-progress
+      - name: Build and try the installer
+        shell: pwsh
+        run: |
+          & (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe') installer\AgentDesk.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
+          Start-Process dist\AgentDesk-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\AgentDesk'
+          if (-not (Test-Path "$folder\AgentDesk.exe")) { throw 'The installer did not install the program.' }
+          Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait

@@ -8,6 +8,10 @@ $startMenuDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Ag
 $desktopDir = [Environment]::GetFolderPath('Desktop')
 $shell = New-Object -ComObject WScript.Shell
 
+# The program file cannot be replaced while it runs.
+Get-Process AgentDesk -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+
 New-Item -ItemType Directory -Force -Path $installDir, $startMenuDir | Out-Null
 Copy-Item -LiteralPath $sourceExe -Destination (Join-Path $installDir 'AgentDesk.exe') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Uninstall-AgentDesk.ps1') -Destination (Join-Path $installDir 'Uninstall-AgentDesk.ps1') -Force
