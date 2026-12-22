@@ -1,8 +1,11 @@
 # Agent Desk
 
-A small Windows desktop companion widget for Codex, Claude, and Grok. It sits just above the taskbar, stays on top, and can be dragged to a preferred corner. Double-click the tray icon to show or hide it; right-click the widget to cycle each companion through automatic process detection, forced working, and forced ready.
+A small Windows desktop widget: an isometric pixel-art office where Codex, Claude, and Grok work as little minis. It stays on top, starts in the bottom right corner, and turns to suit whichever corner it is dragged to.
 
-Each mini has a gentle idle bob. When marked working, it bounces more actively, taps its laptop keys, and shows a floating note that cycles through short task messages.
+- **Click a mini** to bring that agent's window forward. **Drag** the office to move it; the position is remembered.
+- **Right-click** to cycle an agent through auto, forced working, and forced ready, to snap to a corner, or to hide.
+- **Tray icon:** click to show or hide the office. It flashes and plays a sound when an agent starts waiting for you.
+- Starting the same executable again replaces the running copy.
 
 ## Run
 
@@ -12,7 +15,24 @@ Build with the .NET 8 SDK on Windows:
 dotnet run
 ```
 
-The widget checks for processes with names containing `codex`, `claude`, or `grok` every three seconds. Process detection works best for the command-line agents; if a provider uses another process name, use that companion's right-click menu to set its state. The tray icon can be used to bring the widget back after hiding it.
+### How agent states are found
+
+An agent is in the office while a process with `codex`, `claude`, or `grok` in its name is running. For Codex and Claude Code, the end of each recent session log (`~/.codex/sessions`, `~/.claude/projects`) then shows whether it is working, waiting, or finished. The logs are only read. Bubbles use fixed activity text and the project folder name, never prompt or reply text.
+
+Limits:
+
+- Grok has no supported session log, so it shows as idle while it runs. Use the right-click menu to change it.
+- Logs do not record permission prompts directly. A file edit pending for over 10 seconds counts as waiting, as does a Codex command that asked for extra permissions. A Claude command awaiting permission looks like a running one.
+
+### Check without Windows
+
+```bash
+dotnet run --project tools/OfficeCheck
+```
+
+```bash
+dotnet run --project tools/ArtPreview -- Assets/comaapps-logo.png preview
+```
 
 Installed copies check the public GitHub Releases feed every six hours and automatically stage and apply a newer Windows x64 release. Development copies do not self-update. Pushing a version tag such as `v1.0.1` builds the self-contained executable and publishes it as a release asset through the included GitHub Actions workflow.
 
