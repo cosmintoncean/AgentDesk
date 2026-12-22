@@ -19,7 +19,7 @@ dotnet publish (Join-Path $projectRoot 'OnScreenAgents.csproj') `
   --self-contained true `
   --output $publishDir `
   -p:PublishSingleFile=true `
-  -p:IncludeAllContentForSelfExtract=true `
+  -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
   @versionArgs
 
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }

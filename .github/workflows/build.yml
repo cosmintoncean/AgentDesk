@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - run: dotnet publish OnScreenAgents.csproj --configuration Release --runtime win-x64 --self-contained true --output dist/payload -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -warnaserror
+      - run: dotnet publish OnScreenAgents.csproj --configuration Release --runtime win-x64 --self-contained true --output dist/payload -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -warnaserror
       - run: choco install innosetup --yes --no-progress
       - name: Build and try the installer
         shell: pwsh
@@ -35,4 +35,12 @@ jobs:
           Start-Process dist\AgentDesk-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           $folder = Join-Path $env:LOCALAPPDATA 'Programs\AgentDesk'
           if (-not (Test-Path "$folder\AgentDesk.exe")) { throw 'The installer did not install the program.' }
+          $app = Start-Process "$folder\AgentDesk.exe" -PassThru
+          Start-Sleep -Seconds 15
+          if ($app.HasExited) {
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List Message
+            throw "The program closed by itself with code $($app.ExitCode)."
+          }
           Start-Process "$folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep -Seconds 5
+          if (Test-Path "$folder\AgentDesk.exe") { throw 'The uninstaller left the program behind.' }
