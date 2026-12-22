@@ -13,6 +13,8 @@ public sealed class AgentMonitor(HookBoard hooks)
     {
         var names = ProcessNames();
         var now = DateTime.UtcNow;
+        // A CLI installed through npm runs under one of these names instead of its own.
+        bool script = names.Any(n => n.Equals("node", StringComparison.OrdinalIgnoreCase) || n.Equals("bun", StringComparison.OrdinalIgnoreCase));
         var result = new Dictionary<AgentKind, AgentStatus>();
         foreach (var agent in Enum.GetValues<AgentKind>())
         {
@@ -25,7 +27,7 @@ public sealed class AgentMonitor(HookBoard hooks)
             };
             var sessions = hooks.Merge(agent, logs, now);
             bool running = names.Any(n => Matches(n, agent));
-            result[agent] = tracker.Update(agent, running, sessions, forced.GetValueOrDefault(agent), now);
+            result[agent] = tracker.Update(agent, running, script, sessions, forced.GetValueOrDefault(agent), now);
         }
         return result;
     }

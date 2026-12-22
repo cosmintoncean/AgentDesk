@@ -2,7 +2,7 @@ using AgentDesk.Art;
 
 namespace AgentDesk.Agents;
 
-public enum AgentState { Absent, Idle, Busy, Waiting, Done }
+public enum AgentState { Absent, Idle, Busy, Waiting, Done, Limited }
 
 /// <param name="Detail">Fixed activity text such as "editing files". Never prompt or reply text.</param>
 /// <param name="Project">Project folder name, when known.</param>
@@ -17,6 +17,8 @@ public sealed record AgentStatus(AgentState State, string? Detail = null, string
     public int WaitMinutes { get; init; }
     /// <summary>Whole minutes without any sign of life while busy. Zero until it is worth mentioning.</summary>
     public int QuietMinutes { get; init; }
+    /// <summary>While limited: when work can go on (UTC), if the agent said so.</summary>
+    public DateTime? ResetsAt { get; init; }
     /// <summary>Reported by hooks rather than read from logs.</summary>
     public bool Live { get; init; }
 }
@@ -25,31 +27,44 @@ public sealed record AgentStatus(AgentState State, string? Detail = null, string
 public sealed class StatusTracker
 {
     public static readonly TimeSpan DoneTime = TimeSpan.FromSeconds(8), QuietAfter = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan LiveWithoutProcess = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan LiveWithoutProcess = TimeSpan.FromMinutes(2), GoneAfter = TimeSpan.FromSeconds(2);
 
     private sealed class Memory
     {
         public AgentState Last = AgentState.Absent;
-        public DateTime DoneUntil;
-        public DateTime? TaskSince, WaitSince;
+        public DateTime DoneUntil, ClosedAt;
+        public DateTime? TaskSince, WaitSince, RunningAt;
+        public (DateTime At, DateTime Until, bool Known)? Limit;
     }
 
     private readonly Dictionary<AgentKind, Memory> memory = [];
 
+    /// <param name="running">A process with the agent's own name exists.</param>
+    /// <param name="script">A process exists that could be the agent under another name, such as node.</param>
     /// <param name="forced">null: automatic. true: forced working. false: forced ready.</param>
-    public AgentStatus Update(AgentKind agent, bool running, IReadOnlyList<SessionReading> sessions, bool? forced, DateTime now)
+    public AgentStatus Update(AgentKind agent, bool running, bool script, IReadOnlyList<SessionReading> sessions, bool? forced, DateTime now)
     {
         if (!memory.TryGetValue(agent, out var m)) memory[agent] = m = new Memory();
+        // Once the agent's own process has gone, whatever its sessions said last no longer counts.
+        if (running) m.RunningAt = now;
+        else if (m.RunningAt is { } seen && now - seen > GoneAfter) (m.ClosedAt, m.RunningAt) = (now, null);
+        if (!running) sessions = sessions.Where(s => s.Time > m.ClosedAt).ToList();
+
+        // A limit covers the whole account, so it ends at its reset time or when any session does work again.
+        if (sessions.Where(s => s.Limit is not null).MaxBy(s => s.Time) is { Limit: { } limit } hit && !(m.Limit?.At >= hit.Time)) m.Limit = (hit.Time, limit.Until, limit.Known);
+        if (m.Limit is { } l && (now >= l.Until || sessions.Any(s => s.Time > l.At && s.Phase is (SessionPhase.Busy or SessionPhase.Waiting)))) m.Limit = m.Limit.Value with { Until = DateTime.MinValue };
+        bool limited = m.Limit is { } still && still.Until > now;
+
         // A waiting session matters most, then a busy one, then the newest.
         var lead = sessions.OrderBy(s => s.Phase switch { SessionPhase.Waiting => 0, SessionPhase.Busy => 1, _ => 2 })
             .ThenByDescending(s => s.Time).FirstOrDefault();
-        // An npm-installed CLI runs as "node", so a session that is active right now also counts as running.
-        bool live = sessions.Any(s => s.Live)
-            || lead is { Phase: SessionPhase.Busy or SessionPhase.Waiting } && now - lead.Time < LiveWithoutProcess;
+        bool live = script && (sessions.Any(s => s.Live)
+            || lead is { Phase: SessionPhase.Busy or SessionPhase.Waiting } && now - lead.Time < LiveWithoutProcess);
 
         AgentState state;
         if (forced is { } f) state = f ? AgentState.Busy : AgentState.Idle;
         else if (!running && !live) state = AgentState.Absent;
+        else if (limited) state = AgentState.Limited;
         else if (lead?.Phase == SessionPhase.Waiting) state = AgentState.Waiting;
         else if (lead?.Phase == SessionPhase.Busy) state = AgentState.Busy;
         else
@@ -73,12 +88,13 @@ public sealed class StatusTracker
             TaskSince = m.TaskSince,
             WaitMinutes = m.WaitSince is { } w ? (int)(now - w).TotalMinutes : 0,
             QuietMinutes = quiet >= QuietAfter ? (int)quiet.TotalMinutes : 0,
+            ResetsAt = state == AgentState.Limited && m.Limit is { Known: true } r ? r.Until : null,
             Live = lead?.Live ?? false,
         };
     }
 }
 
-public enum Alert { None, NeedsYou, StillWaiting, GoneQuiet, Finished }
+public enum Alert { None, NeedsYou, StillWaiting, GoneQuiet, Finished, Limited }
 
 /// <summary>Decides when to interrupt the user: once when an agent starts waiting, then a few reminders.</summary>
 public sealed class Attention
@@ -111,6 +127,7 @@ public sealed class Attention
         }
         else if (status.State == AgentState.Done && last.State != AgentState.Done && last.Since is { } since && now - since > LongTask)
             alert = Alert.Finished;
+        else if (status.State == AgentState.Limited && last.State != AgentState.Limited) alert = Alert.Limited;
         seen[agent] = (status.State, reminders, quiet, status.TaskSince);
         return alert;
     }

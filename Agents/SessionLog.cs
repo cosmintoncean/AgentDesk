@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace AgentDesk.Agents;
 
-public enum SessionPhase { Busy, Waiting, Finished, Idle }
+public enum SessionPhase { Busy, Waiting, Finished, Idle, Limited }
 
 public sealed record SessionReading(SessionPhase Phase, string? Detail, string? Folder, DateTime Time)
 {
@@ -11,6 +11,8 @@ public sealed record SessionReading(SessionPhase Phase, string? Detail, string? 
     public DateTime? Started { get; init; }
     /// <summary>Reported by a hook, so it is known rather than guessed.</summary>
     public bool Live { get; init; }
+    /// <summary>For <see cref="SessionPhase.Limited"/>: when work can go on.</summary>
+    public (DateTime Until, bool Known)? Limit { get; init; }
     /// <summary>The newest finished test run in the log. Its agent is filled in later.</summary>
     public CheckResult? Check { get; init; }
     public string? Project => SessionLog.FolderName(Folder);
@@ -35,6 +37,7 @@ public static class SessionLog
         (SessionPhase Phase, string? Detail)? found = null;
         DateTime time = default;
         string? folder = null;
+        (DateTime, bool)? limit = null;
         for (int i = lines.Count - 1; i >= 0 && (found is null || folder is null); i--)
         {
             if (string.IsNullOrWhiteSpace(lines[i])) continue;
@@ -49,10 +52,18 @@ public static class SessionLog
                     DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : now;
                 found = parse(root, now - at);
                 time = at;
+                if (found?.Phase == SessionPhase.Limited) limit = UsageLimit.Read(ErrorText(root), at);
             }
             catch (JsonException) { /* A line still being written. */ }
         }
-        return found is { } f ? new(f.Phase, f.Detail, folder, time) { Check = LastCheck(lines) } : null;
+        return found is { } f ? new(f.Phase, f.Detail, folder, time) { Check = LastCheck(lines), Limit = limit } : null;
+    }
+
+    /// <summary>The error message of a turn that failed.</summary>
+    private static string? ErrorText(JsonElement root)
+    {
+        if (root.TryGetProperty("payload", out var p)) return p.TryGetProperty("error", out var e) ? Text(e, "message") : null;
+        return Parts(root).Select(part => Text(part, "text")).FirstOrDefault(t => t is not null);
     }
 
     /// <summary>Pairs the newest test command with its result. Only the verdict leaves this method.</summary>
@@ -121,6 +132,8 @@ public static class SessionLog
         string? type = Text(e, "type");
         if (type is not ("user" or "assistant") || !e.TryGetProperty("message", out var message)) return null;
         if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("content", out var content)) return null;
+        // A turn that ended in an error looks like a normal reply otherwise.
+        if (Flag(e, "isApiErrorMessage")) return (Text(e, "error") is "rate_limit" or "billing_error" ? SessionPhase.Limited : SessionPhase.Idle, null);
         JsonElement? block = content.ValueKind == JsonValueKind.Array && content.GetArrayLength() > 0 ? content[content.GetArrayLength() - 1] : null;
 
         if (type == "user")
@@ -168,6 +181,8 @@ public static class SessionLog
         if (Text(e, "type") == "event_msg")
             return kind switch
             {
+                "task_complete" or "turn_complete" when p.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object =>
+                    (Text(error, "codex_error_info") is "usage_limit_exceeded" or "rate_limit_exceeded" ? SessionPhase.Limited : SessionPhase.Idle, null),
                 "task_complete" or "turn_complete" => (SessionPhase.Finished, null),
                 "turn_aborted" => (SessionPhase.Idle, null),
                 "task_started" or "turn_started" or "user_message" or "agent_message" or "agent_reasoning" => (SessionPhase.Busy, "thinking"),

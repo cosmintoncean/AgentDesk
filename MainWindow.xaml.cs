@@ -44,7 +44,7 @@ public partial class MainWindow : Window
     private System.Windows.Point windowAt;
     private AgentKind? pressedAgent;
 
-    /// <summary>Raised with the agent's name when an agent needs the user, and again for a few reminders.</summary>
+    /// <summary>Raised with a short text when an agent needs the user, and again for a few reminders.</summary>
     public event Action<string>? AgentWaiting;
 
     internal MainWindow(OfficeSettings settings)
@@ -135,7 +135,8 @@ public partial class MainWindow : Window
         {
             sim.SetStatus(agent, status);
             var alert = attention.Update(agent, status, settings.Reminders ? 5 : 0, DateTime.UtcNow);
-            if (alert is Alert.NeedsYou or Alert.StillWaiting or Alert.GoneQuiet) AgentWaiting?.Invoke(agent.ToString());
+            if (alert is Alert.NeedsYou or Alert.StillWaiting or Alert.GoneQuiet) AgentWaiting?.Invoke($"{agent} needs you");
+            if (alert == Alert.Limited) AgentWaiting?.Invoke($"{agent} has reached its limit");
             Phone(agent, status, alert);
         }
     }
@@ -153,6 +154,7 @@ public partial class MainWindow : Window
         if (status.State != AgentState.Waiting) phoned.Remove(agent);
         if (settings.PhoneAddress is not { } address || IdleTime.Now < TimeSpan.FromMinutes(3)) return;
         if (alert == Alert.Finished) _ = PhoneAlerts.Send(address, $"{agent} has finished.");
+        else if (alert == Alert.Limited) _ = PhoneAlerts.Send(address, $"{agent} has reached its usage limit.");
         else if (status.State == AgentState.Waiting && phoned.Add(agent)) _ = PhoneAlerts.Send(address, $"{agent} needs you.");
     }
 

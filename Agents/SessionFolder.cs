@@ -43,7 +43,7 @@ public sealed class SessionFolder(string root, bool recursive, Func<IReadOnlyLis
                         folders[file] = folder = parse([FirstLine(file), .. Tail(file)], now)?.Folder;
                     reading = reading with { Folder = folder };
                 }
-                bool finished = reading.Phase is SessionPhase.Finished or SessionPhase.Idle;
+                bool finished = reading.Phase is SessionPhase.Finished or SessionPhase.Idle || reading.Limit?.Until < now;
                 if (finished && now - File.GetLastWriteTimeUtc(file) > Recent) continue;
                 // Both CLIs end the file name with the session id.
                 string name = Path.GetFileNameWithoutExtension(file);

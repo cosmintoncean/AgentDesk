@@ -50,6 +50,7 @@ internal static class Cards
             AgentState.Waiting => "needs you",
             AgentState.Busy => "working",
             AgentState.Done => "done",
+            AgentState.Limited => "usage limit reached",
             _ => "idle",
         };
         var title = Text("", size: 14, bold: true);
@@ -60,6 +61,7 @@ internal static class Cards
         if (status.Project is { } project) Row("Project", project);
         if (branch is not null) Row("Branch", branch);
         if (status.TaskSince is { } since) Row("This task", Duration(now - since));
+        if (status.ResetsAt is { } reset) Row("Back at", OfficeSim.Clock(reset));
         if (status.WaitMinutes > 0) Row("Waiting", Duration(TimeSpan.FromMinutes(status.WaitMinutes)));
         if (status.QuietMinutes > 0) Row("No news for", Duration(TimeSpan.FromMinutes(status.QuietMinutes)), Bad);
         if (status.Sessions > 1) Row("Sessions", status.Sessions.ToString());
