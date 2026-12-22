@@ -5,7 +5,16 @@ namespace AgentDesk.Agents;
 
 public enum SessionPhase { Busy, Waiting, Finished, Idle }
 
-public sealed record SessionReading(SessionPhase Phase, string? Detail, string? Project, DateTime Time);
+public sealed record SessionReading(SessionPhase Phase, string? Detail, string? Folder, DateTime Time)
+{
+    public string? Id { get; init; }
+    public DateTime? Started { get; init; }
+    /// <summary>Reported by a hook, so it is known rather than guessed.</summary>
+    public bool Live { get; init; }
+    /// <summary>The newest finished test run in the log. Its agent is filled in later.</summary>
+    public CheckResult? Check { get; init; }
+    public string? Project => SessionLog.FolderName(Folder);
+}
 
 /// <summary>
 /// Reads the phase of a session from the last lines of its log. Only event types, tool names and the working
@@ -25,8 +34,8 @@ public static class SessionLog
     {
         (SessionPhase Phase, string? Detail)? found = null;
         DateTime time = default;
-        string? project = null;
-        for (int i = lines.Count - 1; i >= 0 && (found is null || project is null); i--)
+        string? folder = null;
+        for (int i = lines.Count - 1; i >= 0 && (found is null || folder is null); i--)
         {
             if (string.IsNullOrWhiteSpace(lines[i])) continue;
             try
@@ -34,7 +43,7 @@ public static class SessionLog
                 using var doc = JsonDocument.Parse(lines[i]);
                 var root = doc.RootElement;
                 if (root.ValueKind != JsonValueKind.Object) continue;
-                project ??= FolderName(Text(root, "cwd") ?? (root.TryGetProperty("payload", out var pay) ? Text(pay, "cwd") : null));
+                folder ??= Text(root, "cwd") ?? (root.TryGetProperty("payload", out var pay) ? Text(pay, "cwd") : null);
                 if (found is not null) continue;
                 var at = DateTime.TryParse(Text(root, "timestamp"), CultureInfo.InvariantCulture,
                     DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : now;
@@ -43,7 +52,67 @@ public static class SessionLog
             }
             catch (JsonException) { /* A line still being written. */ }
         }
-        return found is { } f ? new(f.Phase, f.Detail, project, time) : null;
+        return found is { } f ? new(f.Phase, f.Detail, folder, time) { Check = LastCheck(lines) } : null;
+    }
+
+    /// <summary>Pairs the newest test command with its result. Only the verdict leaves this method.</summary>
+    private static CheckResult? LastCheck(IReadOnlyList<string> lines)
+    {
+        var results = new Dictionary<string, (bool Passed, DateTime Time)>();
+        for (int i = lines.Count - 1; i >= 0; i--)
+        {
+            // Most lines have nothing to do with tool calls, so look before parsing.
+            string line = lines[i];
+            bool result = line.Contains("\"tool_result\"", StringComparison.Ordinal) || line.Contains("_call_output\"", StringComparison.Ordinal);
+            if (!result && !(results.Count > 0 && (line.Contains("\"tool_use\"", StringComparison.Ordinal) || line.Contains("\"function_call\"", StringComparison.Ordinal)))) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                foreach (var part in Parts(doc.RootElement))
+                {
+                    string? id = Text(part, "tool_use_id") ?? Text(part, "call_id") ?? Text(part, "id");
+                    if (id is null) continue;
+                    switch (Text(part, "type"))
+                    {
+                        case "tool_result":
+                            string said = part.TryGetProperty("content", out var c) ? c.ToString() : "";
+                            // A refused command is also an error, but only a command that ran has an exit code.
+                            bool? ran = Flag(part, "is_error") ? TestRun.ExitPassed(said) : said.StartsWith("Command running in background", StringComparison.Ordinal) ? null : true;
+                            Add(ran);
+                            break;
+                        case "function_call_output":
+                            Add(part.TryGetProperty("output", out var o) ? TestRun.ExitPassed(o.ToString()) : null);
+                            break;
+                        case "tool_use" or "function_call" when results.TryGetValue(id, out var r):
+                            if (TestRun.Judge(default, Command(part), r.Passed, id, r.Time) is { } check) return check;
+                            break;
+                    }
+                    void Add(bool? passed)
+                    {
+                        if (passed is { } p && DateTime.TryParse(Text(doc.RootElement, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t))
+                            results[id] = (p, t);
+                    }
+                }
+            }
+            catch (JsonException) { /* A line still being written. */ }
+        }
+        return null;
+    }
+
+    private static IEnumerable<JsonElement> Parts(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return [];
+        if (root.TryGetProperty("payload", out var payload)) return [payload];
+        return root.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.Array ? c.EnumerateArray() : [];
+    }
+
+    private static string? Command(JsonElement call)
+    {
+        if (call.TryGetProperty("input", out var input)) return Text(input, "command");
+        using var args = JsonDocument.Parse(Text(call, "arguments") ?? "{}");
+        if (Text(args.RootElement, "cmd") is { } cmd) return cmd;
+        if (args.RootElement.ValueKind != JsonValueKind.Object || !args.RootElement.TryGetProperty("command", out var c)) return null;
+        return c.ValueKind == JsonValueKind.Array ? string.Join(' ', c.EnumerateArray()) : c.ToString();
     }
 
     private static (SessionPhase, string?)? Claude(JsonElement e, TimeSpan age)
@@ -69,24 +138,28 @@ public static class SessionLog
         if (block is { } last && Text(last, "type") == "tool_use")
         {
             string tool = Text(last, "name") ?? "";
-            switch (tool)
-            {
-                case "AskUserQuestion": return (SessionPhase.Waiting, "question");
-                case "ExitPlanMode": return (SessionPhase.Waiting, "plan ready");
-                case "Edit" or "MultiEdit" or "Write" or "NotebookEdit":
-                    return age > EditGrace ? (SessionPhase.Waiting, "permission") : (SessionPhase.Busy, "editing files");
-                case "Bash" or "PowerShell": return (SessionPhase.Busy, "running command");
-                case "Read" or "Grep" or "Glob" or "LS": return (SessionPhase.Busy, "reading files");
-                case "WebFetch" or "WebSearch": return (SessionPhase.Busy, "searching web");
-                case "Task" or "Agent": return (SessionPhase.Busy, "delegating");
-                default: return (SessionPhase.Busy, "working");
-            }
+            var (phase, detail) = Activity(tool);
+            return detail == "editing files" && age > EditGrace ? (SessionPhase.Waiting, "permission") : (phase, detail);
         }
         if (Text(message, "stop_reason") is "end_turn" or "stop_sequence" or "max_tokens" or "refusal") return (SessionPhase.Finished, null);
         // Text without a stop reason is either mid-turn or the end of an older log format.
         bool isText = block is { } tail && Text(tail, "type") == "text";
         return isText && age > ReplyGrace ? (SessionPhase.Finished, null) : (SessionPhase.Busy, "thinking");
     }
+
+    /// <summary>What a tool call means for the bubble. Covers the tool names of all three agents.</summary>
+    public static (SessionPhase Phase, string Detail) Activity(string tool) => tool switch
+    {
+        "AskUserQuestion" or "request_user_input" or "ask_user_question" => (SessionPhase.Waiting, "question"),
+        "ExitPlanMode" or "exit_plan_mode" => (SessionPhase.Waiting, "plan ready"),
+        "Edit" or "MultiEdit" or "Write" or "NotebookEdit" or "apply_patch" or "search_replace" or "write" => (SessionPhase.Busy, "editing files"),
+        "Bash" or "PowerShell" or "shell" or "shell_command" or "exec_command" or "local_shell" or "run_terminal_command" => (SessionPhase.Busy, "running command"),
+        "Read" or "Grep" or "Glob" or "LS" or "read_file" or "grep" or "list_dir" => (SessionPhase.Busy, "reading files"),
+        "WebFetch" or "WebSearch" or "web_search" or "web_fetch" => (SessionPhase.Busy, "searching web"),
+        "Task" or "Agent" or "spawn_subagent" or "spawn_agent" => (SessionPhase.Busy, "delegating"),
+        "TodoWrite" or "update_plan" or "todo_write" => (SessionPhase.Busy, "planning"),
+        _ => (SessionPhase.Busy, "working"),
+    };
 
     private static (SessionPhase, string?)? Codex(JsonElement e, TimeSpan age)
     {
@@ -117,7 +190,7 @@ public static class SessionLog
         }
     }
 
-    private static string? FolderName(string? path)
+    internal static string? FolderName(string? path)
     {
         string name = (path ?? "").TrimEnd('/', '\\');
         name = name[(name.LastIndexOfAny(['/', '\\']) + 1)..];
@@ -127,5 +200,5 @@ public static class SessionLog
     private static string? Text(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    private static bool Flag(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+    private static bool Flag(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 }

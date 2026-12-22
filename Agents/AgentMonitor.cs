@@ -4,7 +4,7 @@ using AgentDesk.Art;
 namespace AgentDesk.Agents;
 
 /// <summary>Polls processes and session logs. Call from one background thread at a time.</summary>
-public sealed class AgentMonitor
+public sealed class AgentMonitor(HookBoard hooks)
 {
     private readonly SessionFolder claude = SessionFolder.Claude(), codex = SessionFolder.Codex();
     private readonly StatusTracker tracker = new();
@@ -16,13 +16,14 @@ public sealed class AgentMonitor
         var result = new Dictionary<AgentKind, AgentStatus>();
         foreach (var agent in Enum.GetValues<AgentKind>())
         {
-            // Grok has no session log this app knows how to read, so it is only ever absent or idle by itself.
-            IReadOnlyList<SessionReading> sessions = agent switch
+            // Grok's log format is not documented, so without hooks it is only ever absent or idle.
+            IReadOnlyList<SessionReading> logs = agent switch
             {
                 AgentKind.Claude => claude.Read(now),
                 AgentKind.Codex => codex.Read(now),
                 _ => [],
             };
+            var sessions = hooks.Merge(agent, logs, now);
             bool running = names.Any(n => Matches(n, agent));
             result[agent] = tracker.Update(agent, running, sessions, forced.GetValueOrDefault(agent), now);
         }

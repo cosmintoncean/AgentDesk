@@ -11,6 +11,9 @@ public enum AgentKind { Codex, Claude, Grok }
 
 public enum MiniPose { Stand, Walk, Work, Wait, Done }
 
+/// <summary>Short reaction to a test or CI result.</summary>
+public enum Mood { None, Cheer, Slump }
+
 /// <summary>Direction in layout space. In the default view PlusX and PlusY face the viewer.</summary>
 public enum Facing { PlusX, PlusY, MinusX, MinusY }
 
@@ -32,6 +35,9 @@ public sealed record Mini(AgentKind Agent, double X, double Y, Facing Facing, Mi
     public int Badge { get; init; }
     /// <summary>Bubble text. Null or empty hides the bubble.</summary>
     public string? Bubble { get; init; }
+    public Mood Mood { get; init; }
+    /// <summary>Project name for the nameplate at the desk. Only used while seated.</summary>
+    public string? Plate { get; init; }
 }
 
 public readonly record struct Spot(double X, double Y, Facing Facing);
@@ -84,7 +90,7 @@ public static class OfficeLayout
         : dy >= 0 ? Facing.PlusY : Facing.MinusY;
 }
 
-public sealed class OfficeArt
+public sealed partial class OfficeArt
 {
     public const int Width = 432, Height = 220;
     private const int OriginX = 196, OriginY = 55;
@@ -97,8 +103,9 @@ public sealed class OfficeArt
     private readonly uint[] roomColor = new uint[Width * Height];
     private readonly float[] roomDepth = new float[Width * Height];
     private readonly uint[] sign = new uint[SignW * SignH];
-    private (OfficeView View, int Door)? cached;
+    private (OfficeView View, int Door, Ambience Ambience)? cached;
     private OfficeView view;
+    private Ambience ambience;
     private byte hitId;
 
     /// <param name="logo">Assets\comaapps-logo.png as 0xAARRGGBB, straight alpha, row by row. Any size.</param>
@@ -109,23 +116,29 @@ public sealed class OfficeArt
     /// animation steps of roughly 120 ms. The returned buffer is 0xAARRGGBB, which is WPF's Bgra32, with alpha
     /// 0 or 255 only. It is reused by the next call.
     /// </summary>
-    public uint[] Render(IReadOnlyList<Mini> minis, OfficeView officeView, double door, int tick)
+    public uint[] Render(IReadOnlyList<Mini> minis, OfficeView officeView, double door, int tick,
+        Ambience surroundings = default, IReadOnlyList<BoardRow>? board = null)
     {
         view = officeView;
+        ambience = surroundings;
         int doorStep = door < 0.2 ? 0 : door < 0.7 ? 1 : 2;
-        if (cached != (view, doorStep))
+        if (cached != (view, doorStep, ambience))
         {
             DrawRoom(doorStep);
             color.CopyTo(roomColor, 0);
             depth.CopyTo(roomDepth, 0);
-            cached = (view, doorStep);
+            cached = (view, doorStep, ambience);
         }
         roomColor.CopyTo(color, 0);
         roomDepth.CopyTo(depth, 0);
         Array.Clear(hit);
+        Whiteboard(board ?? []);
+        Lights(tick);
 
         foreach (AgentKind agent in Enum.GetValues<AgentKind>())
             Screen(agent, minis.Any(m => m.Agent == agent && m.Seated), tick);
+        foreach (var m in minis)
+            if (m is { Seated: true, Extra: false } && !string.IsNullOrWhiteSpace(m.Plate)) Nameplate(m.Agent, m.Plate.Trim());
         for (int i = 0; i < minis.Count; i++)
         {
             hitId = (byte)(i + 1);
@@ -138,7 +151,7 @@ public sealed class OfficeArt
 
     /// <summary>Index of the mini drawn at a canvas pixel in the last frame, or -1. Divide window pixels by 2 first.</summary>
     public int HitTest(int x, int y) =>
-        x < 0 || y < 0 || x >= Width || y >= Height ? -1 : hit[y * Width + x] - 1;
+        x < 0 || y < 0 || x >= Width || y >= Height || hit[y * Width + x] == BoardHit ? -1 : hit[y * Width + x] - 1;
 
     // ---- Raster -------------------------------------------------------------------------------------------
 
@@ -289,7 +302,7 @@ public sealed class OfficeArt
         CoffeeTable();
         Kitchenette();
         Plant(10, 12, 1.0);
-        Plant(172, 130, .8);
+        SeasonalFurniture();
     }
 
     private void DrawWalls(int doorStep)
@@ -364,11 +377,9 @@ public sealed class OfficeArt
         {
             if (x < 2 || x >= w - 2 || up < 2 || up >= 23) return Trim;
             if (x == w / 2 || x == w / 2 - 1) return Trim;
-            int house = 4 + Hash((x + x0) / 6, 3) % 8;
-            if (up - 2 < house) return (x % 3 == 1 && up % 3 == 1 && Hash(x + x0, up) % 3 == 0) ? 0xFFFFD98A : 0xFF4A4378;
-            return up < 9 ? 0xFFFFB27A : up < 13 ? 0xFFF08F8C : up < 18 ? 0xFFB377B8 : 0xFF7F66BE;
+            return Sky(x + x0, up);
         }, .4f);
-        Box(x0 - 1, 0, 18, x0 + w + 1, 3, 20, Trim, true);
+        Box(x0 - 1, 0, 18, x0 + w + 1, 3, 20, ambience.Season == Season.Winter ? 0xFFFDFDFF : Trim, true);
     }
 
     private void Shelf(int x0, int x1, int z)
@@ -552,7 +563,7 @@ public sealed class OfficeArt
         bool mirror = f is Facing.PlusY or Facing.MinusX;
         bool waiting = m.Pose == MiniPose.Wait, typing = m.Pose == MiniPose.Work;
         int step = m.Pose == MiniPose.Walk ? tick & 3 : 0;
-        int bob = m.Pose == MiniPose.Walk ? step & 1 : m.Pose == MiniPose.Done ? (tick / 2) & 1 : 0;
+        int bob = m.Pose == MiniPose.Walk ? step & 1 : m.Pose == MiniPose.Done || m.Mood == Mood.Cheer ? (tick / 2) & 1 : 0;
         uint shade = Shade(p.Hoodie, .8), deep = Shade(p.Hoodie, .66), light = Shade(p.Hoodie, 1.12);
 
         // Legs. Row numbers count down the sprite; Foot is the first row below the shoes.
@@ -605,7 +616,8 @@ public sealed class OfficeArt
         // Head. Waiting always looks at the viewer, even when the body faces the desk.
         bool face = towards || waiting;
         string[] head = face ? (m.Extra ? Palette.HoodFront : p.Front) : m.Extra ? Palette.HoodBack : p.Back;
-        int top = body - head.Length + 1;
+        // A failed test hangs the head a little.
+        int top = body - head.Length + (m.Mood == Mood.Slump ? 2 : 1);
         for (int y = 0; y < head.Length; y++)
             for (int x = 0; x < 13; x++)
             {
@@ -619,6 +631,7 @@ public sealed class OfficeArt
                 if (head[y][x] == 'e' && m.Blink) c = y > 0 && head[y - 1][x] == 'e' ? Ink : p.Skin;
                 Dot(Mid - 6 + x, top + y, c);
             }
+        if (ambience.Season == Season.Winter) SantaHat(top);
         if (face)
         {
             uint mouth = 0xFF8C3B45;
@@ -666,6 +679,7 @@ public sealed class OfficeArt
                 int row = body + 2 + y;
                 Plot(sx + x - 3, baseRow + row - Foot, near + Foot - row + .5f, mark == '1' ? p.LogoMain : p.LogoLight);
             }
+        DrawMood(m.Mood, sx, baseRow + top - Foot, near, tick);
     }
 
     private void MiniShadow(int sx, int sy, float d)
@@ -697,6 +711,7 @@ public sealed class OfficeArt
             var (wx, wy) = Turn(m.X, m.Y);
             int cx = (int)Math.Round(OriginX + wx - wy), top = (int)Math.Round(OriginY + (wx + wy) / 2) - 28;
             if (view.FlipX) cx = Width - 1 - cx;
+            if (m.Mood == Mood.Slump) top -= 9; // Room for the cloud.
             hitId = (byte)(i + 1);
             if (m.Badge > 0) DrawBadge(cx, top, "+" + Math.Min(m.Badge, 99), Palette.Of(m.Agent).Accent);
             if (string.IsNullOrWhiteSpace(m.Bubble)) continue;

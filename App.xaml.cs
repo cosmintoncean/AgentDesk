@@ -2,6 +2,9 @@ using System.Drawing;
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Threading;
+using AgentDesk.Agents;
+using AgentDesk.Art;
+using AgentDesk.Office;
 
 namespace AgentDesk;
 
@@ -11,20 +14,30 @@ public partial class App : System.Windows.Application
     private SingleInstance? instance;
     private NotifyIcon? tray;
     private MainWindow? window;
+    private Icon? icon;
     private int flashesLeft;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Contains("--disconnect"))
+        {
+            // Run by the uninstaller, so that no agent is left with hooks that lead nowhere.
+            foreach (var agent in Enum.GetValues<AgentKind>()) HookConfig.Apply(agent, null);
+            Shutdown();
+            return;
+        }
         instance = SingleInstance.Replace(() => Dispatcher.BeginInvoke(Shutdown));
-        window = new MainWindow();
+        if (instance is null) { Shutdown(); return; }
+        using (var stream = GetResourceStream(new Uri("Assets/AgentDesk.ico", UriKind.Relative)).Stream) icon = new Icon(stream, SystemInformation.SmallIconSize);
+        window = new MainWindow(OfficeSettings.Load());
         MainWindow = window;
         window.AgentWaiting += OnAgentWaiting;
 
         tray = new NotifyIcon
         {
             Text = "Agent Desk",
-            Icon = SystemIcons.Application,
+            Icon = icon,
             Visible = true,
             ContextMenuStrip = new ContextMenuStrip()
         };
@@ -56,7 +69,7 @@ public partial class App : System.Windows.Application
     {
         if (tray is null) return;
         flashesLeft--;
-        tray.Icon = flashesLeft > 0 && flashesLeft % 2 == 1 ? SystemIcons.Warning : SystemIcons.Application;
+        tray.Icon = flashesLeft > 0 && flashesLeft % 2 == 1 ? SystemIcons.Warning : icon;
         if (flashesLeft > 0) return;
         flash.Stop();
         tray.Text = "Agent Desk";
@@ -65,6 +78,7 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         flash.Stop();
+        window?.Stop();
         if (tray is not null) { tray.Visible = false; tray.Dispose(); }
         instance?.Dispose();
         base.OnExit(e);

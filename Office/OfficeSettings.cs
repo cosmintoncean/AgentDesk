@@ -1,26 +1,45 @@
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace AgentDesk.Office;
 
-/// <summary>Remembers where the office was left.</summary>
-internal sealed record OfficeSettings(double? Left = null, double? Top = null)
+/// <summary>Everything Agent Desk remembers. One shared copy; call <see cref="Save"/> after a change.</summary>
+internal sealed class OfficeSettings
 {
-    private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgentDesk", "settings.json");
+    public static readonly string Folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgentDesk");
+    private static readonly string FilePath = Path.Combine(Folder, "settings.json");
+
+    public double? Left { get; set; }
+    public double? Top { get; set; }
+    /// <summary>Secret that hook reports must carry.</summary>
+    public string HookToken { get; set; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+    public bool Approvals { get; set; } = true;
+    public bool Reminders { get; set; } = true;
+    public bool Decorations { get; set; } = true;
+    public bool WatchCi { get; set; }
+    /// <summary>ntfy topic address for phone alerts. null is off.</summary>
+    public string? PhoneAddress { get; set; }
 
     public static OfficeSettings Load()
     {
-        try { return JsonSerializer.Deserialize<OfficeSettings>(File.ReadAllText(FilePath)) ?? new(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
+        OfficeSettings settings;
+        try { settings = JsonSerializer.Deserialize<OfficeSettings>(File.ReadAllText(FilePath)) ?? new(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { settings = new(); }
+        // Keeps a new secret, which connected agents rely on.
+        settings.Save();
+        return settings;
     }
 
     public void Save()
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
+            Directory.CreateDirectory(Folder);
+            string temp = FilePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(this));
+            File.Move(temp, FilePath, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Not worth interrupting anyone. */ }
     }

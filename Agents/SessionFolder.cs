@@ -6,13 +6,14 @@ namespace AgentDesk.Agents;
 /// <summary>Finds recently written session logs under one folder and reads the end of each. Read-only.</summary>
 public sealed class SessionFolder(string root, bool recursive, Func<IReadOnlyList<string>, DateTime, SessionReading?> parse)
 {
-    public static readonly TimeSpan Recent = TimeSpan.FromMinutes(15);
+    // An unfinished session stays longer, or a long wait for the user would vanish.
+    private static readonly TimeSpan Recent = TimeSpan.FromMinutes(15), RecentUnfinished = TimeSpan.FromMinutes(60);
     private static readonly TimeSpan RescanEvery = TimeSpan.FromSeconds(10);
     private const int TailBytes = 256 * 1024;
 
     private List<string> files = [];
     private DateTime scanned = DateTime.MinValue;
-    private readonly Dictionary<string, string?> projects = [];
+    private readonly Dictionary<string, string?> folders = [];
 
     public static SessionFolder Claude() => new(Path.Combine(
         Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? Home(".claude"), "projects"), false, SessionLog.ReadClaude);
@@ -36,13 +37,17 @@ public sealed class SessionFolder(string root, bool recursive, Func<IReadOnlyLis
             {
                 if (!IsRecent(file, now) || parse(Tail(file), now) is not { } reading) continue;
                 // Codex names the folder in the first line, which can be out of reach of the tail.
-                if (reading.Project is null)
+                if (reading.Folder is null)
                 {
-                    if (!projects.TryGetValue(file, out var project))
-                        projects[file] = project = parse([FirstLine(file), .. Tail(file)], now)?.Project;
-                    reading = reading with { Project = project };
+                    if (!folders.TryGetValue(file, out var folder))
+                        folders[file] = folder = parse([FirstLine(file), .. Tail(file)], now)?.Folder;
+                    reading = reading with { Folder = folder };
                 }
-                readings.Add(reading);
+                bool finished = reading.Phase is SessionPhase.Finished or SessionPhase.Idle;
+                if (finished && now - File.GetLastWriteTimeUtc(file) > Recent) continue;
+                // Both CLIs end the file name with the session id.
+                string name = Path.GetFileNameWithoutExtension(file);
+                readings.Add(reading with { Id = name.Length > 36 ? name[^36..] : name });
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Try again on the next poll. */ }
         }
@@ -63,7 +68,7 @@ public sealed class SessionFolder(string root, bool recursive, Func<IReadOnlyLis
     }
 
     // Asks for each file by name: on NTFS the times in a folder listing lag while a log is open.
-    private static bool IsRecent(string file, DateTime now) => now - File.GetLastWriteTimeUtc(file) < Recent;
+    private static bool IsRecent(string file, DateTime now) => now - File.GetLastWriteTimeUtc(file) < RecentUnfinished;
 
     private static FileStream Open(string file) => new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
