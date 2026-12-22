@@ -11,24 +11,37 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Read the version from the tag
+        run: |
+          $version = "$env:GITHUB_REF_NAME".TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Tag $env:GITHUB_REF_NAME must look like v1.2.3." }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Check the app logic
+        run: dotnet run --project tools/OfficeCheck
       - name: Publish self-contained app
-        run: dotnet publish OnScreenAgents.csproj --configuration Release --runtime win-x64 --self-contained true --output dist/payload -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true
+        run: dotnet publish OnScreenAgents.csproj --configuration Release --runtime win-x64 --self-contained true --output dist/payload -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$env:VERSION
+      - name: Check the version inside the program
+        # Installed copies compare this number with the tag. If it were older, they would update for ever.
+        run: |
+          $built = (Get-Item dist/payload/AgentDesk.exe).VersionInfo.FileVersion
+          if ($built -ne "$env:VERSION.0") { throw "The program says $built, the tag says $env:VERSION." }
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Build Windows installer
-        shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          & $compiler "/DAppVersion=$version" installer\AgentDesk.iss
+          & $compiler "/DAppVersion=$env:VERSION" installer\AgentDesk.iss
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" dist/payload/AgentDesk.exe dist/AgentDesk-Setup.exe --title "$env:GITHUB_REF_NAME" --generate-notes
-        shell: pwsh
+        # AgentDesk.exe is what installed copies download, so its name must not change.
+        run: gh release create "$env:GITHUB_REF_NAME" dist/AgentDesk-Setup.exe dist/payload/AgentDesk.exe --title "Agent Desk $env:VERSION" --generate-notes --notes "Download **AgentDesk-Setup.exe** to install. Installed copies update themselves."

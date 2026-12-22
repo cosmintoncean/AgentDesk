@@ -18,20 +18,34 @@ internal static class AppUpdateService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AgentDesk", "1.0"));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AgentDesk", CurrentText));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
     }
+
+    private static readonly SemaphoreSlim Checking = new(1, 1);
+
+    public static Version Current => Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
+    public static string CurrentText => Current.ToString(3);
 
     public static async Task RunAsync()
     {
         if (!IsInstalledCopy()) return;
         while (true)
         {
-            try { await CheckAndApplyAsync(); }
-            catch { /* Offline, rate limited, or temporarily unavailable: retry later. */ }
+            await CheckNowAsync();
             await Task.Delay(TimeSpan.FromHours(6));
         }
+    }
+
+    /// <summary>Installs a newer release if there is one, which restarts the app. Returns a sentence for the user.</summary>
+    public static async Task<string> CheckNowAsync()
+    {
+        if (!IsInstalledCopy()) return $"This copy (version {CurrentText}) was not installed, so it does not update itself.";
+        await Checking.WaitAsync();
+        try { return await CheckAndApplyAsync(); }
+        catch { return "The update check did not work. Agent Desk tries again later."; /* Offline or rate limited. */ }
+        finally { Checking.Release(); }
     }
 
     private static bool IsInstalledCopy()
@@ -40,19 +54,23 @@ internal static class AppUpdateService
         return running is not null && string.Equals(Path.GetFullPath(running), Path.GetFullPath(InstallPath), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task CheckAndApplyAsync()
+    private static async Task<string> CheckAndApplyAsync()
     {
         using var response = await Client.GetAsync(LatestReleaseApi, HttpCompletionOption.ResponseHeadersRead);
-        if (!response.IsSuccessStatusCode) return;
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return $"No release has been published yet. This is version {CurrentText}.";
+        if (!response.IsSuccessStatusCode) return $"GitHub answered {(int)response.StatusCode}. Agent Desk tries again later.";
         await using var releaseStream = await response.Content.ReadAsStreamAsync();
         using var release = await JsonDocument.ParseAsync(releaseStream);
         var root = release.RootElement;
-        if (!root.TryGetProperty("tag_name", out var tagElement) ||
-            !Version.TryParse(tagElement.GetString()?.TrimStart('v', 'V'), out var latestVersion)) return;
-
-        var currentVersion = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
-        if (latestVersion <= currentVersion) return;
-        if (!root.TryGetProperty("assets", out var assets)) return;
+        string? tag = root.TryGetProperty("tag_name", out var tagElement) ? tagElement.GetString() : null;
+        if (!UpdateVersion.IsNewer(tag, Current)) return $"Version {CurrentText} is the newest.";
+        var updateDir = Path.Combine(Path.GetTempPath(), "AgentDesk-update");
+        Directory.CreateDirectory(updateDir);
+        // A release whose program reports an older version than its tag would otherwise be installed over and over.
+        var attempted = Path.Combine(updateDir, "attempted.txt");
+        if (File.Exists(attempted) && await File.ReadAllTextAsync(attempted) == tag && DateTime.UtcNow - File.GetLastWriteTimeUtc(attempted) < TimeSpan.FromDays(1))
+            return $"{tag} was tried in the last day and did not take effect.";
+        if (!root.TryGetProperty("assets", out var assets)) return $"{tag} has no download.";
 
         string? downloadUrl = null;
         string? expectedDigest = null;
@@ -67,28 +85,25 @@ internal static class AppUpdateService
                 break;
             }
         }
-        if (string.IsNullOrWhiteSpace(downloadUrl)) return;
+        // Without a checksum there is no way to tell a damaged download from a good one.
+        if (string.IsNullOrWhiteSpace(downloadUrl) || expectedDigest is null) return $"{tag} has no download with a checksum.";
 
-        var updateDir = Path.Combine(Path.GetTempPath(), "AgentDesk-update");
-        Directory.CreateDirectory(updateDir);
         var stagedExe = Path.Combine(updateDir, "AgentDesk.exe");
         using (var download = await Client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead))
         {
-            if (!download.IsSuccessStatusCode) return;
+            if (!download.IsSuccessStatusCode) return "The download did not work. Agent Desk tries again later.";
             await using var source = await download.Content.ReadAsStreamAsync();
             await using var target = File.Create(stagedExe);
             await source.CopyToAsync(target);
         }
-        if (expectedDigest is not null)
+        string actualDigest;
+        await using (var staged = File.OpenRead(stagedExe)) actualDigest = Convert.ToHexString(await SHA256.HashDataAsync(staged));
+        if (!actualDigest.Equals(expectedDigest, StringComparison.OrdinalIgnoreCase))
         {
-            await using var staged = File.OpenRead(stagedExe);
-            var actualDigest = Convert.ToHexString(await SHA256.HashDataAsync(staged));
-            if (!actualDigest.Equals(expectedDigest, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(stagedExe);
-                return;
-            }
+            File.Delete(stagedExe);
+            return "The download was damaged. Agent Desk tries again later.";
         }
+        await File.WriteAllTextAsync(attempted, tag);
 
         var updaterScript = Path.Combine(updateDir, "apply-update.ps1");
         var processId = Environment.ProcessId;
@@ -109,6 +124,7 @@ internal static class AppUpdateService
             CreateNoWindow = true
         });
         System.Windows.Application.Current.Dispatcher.Invoke(() => System.Windows.Application.Current.Shutdown());
+        return $"Updating to {tag}.";
     }
 
     private static string Quote(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";

@@ -6,7 +6,7 @@ namespace AgentDesk.Office;
 /// <summary>Moves the minis between the door, their stations and the lounge. No UI and no clock of its own.</summary>
 public sealed class OfficeSim
 {
-    private const double Speed = 44, DoorReach = 30, DoorSpeed = 5, TickLength = 0.12;
+    private const double Speed = 44, DoorReach = 30, DoorSpeed = 5, TickLength = 0.12, MoodTime = 6;
 
     private sealed class Actor(AgentKind agent, bool extra)
     {
@@ -23,13 +23,14 @@ public sealed class OfficeSim
 
     private readonly List<Actor> actors = [];
     private readonly Dictionary<AgentKind, AgentStatus> statuses = [];
+    private readonly Dictionary<AgentKind, (CheckResult Check, double Until)> moods = [];
     private double time;
 
     public OfficeView View { get; private set; }
     public double Door { get; private set; }
     public int Tick => (int)(time / TickLength);
 
-    /// <summary>Changes the corner view. The wall door is then at the other end of the layout, so routes are redone.</summary>
+    /// <summary>Changes the corner view. The wall door is then at the other end of the layout, so routes through it are redone.</summary>
     public void SetView(OfficeView view)
     {
         bool doorMoved = view.FlipY != View.FlipY;
@@ -37,8 +38,10 @@ public sealed class OfficeSim
         if (!doorMoved) return;
         foreach (var a in actors)
         {
-            if (a.X is < 0 or > OfficeLayout.SizeX) PutAt(a, OfficeLayout.Outside(view));
-            Send(a, a.Goal);
+            bool outside = a.X is < 0 or > OfficeLayout.SizeX;
+            if (outside) PutAt(a, OfficeLayout.Outside(view));
+            // Everyone else keeps their place, which turns with the furniture.
+            if (outside || a.Goal == Place.Outside) Send(a, a.Goal);
         }
     }
 
@@ -54,6 +57,9 @@ public sealed class OfficeSim
         Want(agent, false, goal);
         Want(agent, true, status.State != AgentState.Absent && status.Sessions > 1 ? Place.Lounge : Place.Outside);
     }
+
+    /// <summary>Shows a test or CI result for a few seconds.</summary>
+    public void React(CheckResult check) => moods[check.Agent] = (check, time + MoodTime);
 
     private void Want(AgentKind agent, bool extra, Place goal)
     {
@@ -131,6 +137,8 @@ public sealed class OfficeSim
             AgentState.Done => MiniPose.Done,
             _ => MiniPose.Work,
         };
+        // A question for the user always comes first.
+        CheckResult? check = !a.Extra && a.Arrived && status.State != AgentState.Waiting && moods.TryGetValue(a.Agent, out var mood) && time < mood.Until ? mood.Check : null;
         return new Mini(a.Agent, a.X, a.Y, a.Facing, pose)
         {
             Seated = seated,
@@ -138,14 +146,16 @@ public sealed class OfficeSim
             Blink = (time + i * 1.7) % 4.3 < 0.13,
             Talk = seated && (time + i * 2.3) % 9 < 2,
             Badge = a.Extra ? 0 : Math.Max(0, status.Sessions - 1),
-            Bubble = a.Extra || !a.Arrived ? null : BubbleText(status),
+            Bubble = a.Extra || !a.Arrived ? null : check is null ? BubbleText(status) : $"{(check.Ci ? "ci" : "tests")} {(check.Passed ? "passed" : "failed")}",
+            Mood = check is null ? Mood.None : check.Passed ? Mood.Cheer : Mood.Slump,
+            Plate = seated && !a.Extra ? status.Project : null,
         };
     }).ToList();
 
     public static string BubbleText(AgentStatus status) => status.State switch
     {
-        AgentState.Busy => status.Detail ?? "working",
-        AgentState.Waiting => status.Detail ?? "?",
+        AgentState.Busy => (status.Detail ?? "working") + (status.QuietMinutes > 0 ? $" {status.QuietMinutes}m" : ""),
+        AgentState.Waiting => (status.Detail ?? "?") + (status.WaitMinutes >= 2 ? $" {status.WaitMinutes}m" : ""),
         AgentState.Done => "done",
         _ => status.Project ?? "idle",
     };

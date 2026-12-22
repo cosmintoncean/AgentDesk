@@ -4,7 +4,7 @@
         Title="Agent Desk" Width="864" Height="440"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         WindowStartupLocation="Manual" Topmost="True" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize"
-        UseLayoutRounding="True" MouseLeftButtonDown="OnPress">
+        UseLayoutRounding="True" MouseLeftButtonDown="OnPress" MouseMove="OnMove" MouseLeftButtonUp="OnRelease" LostMouseCapture="OnCaptureLost">
   <!-- 432x220 pixel art at 2x, never smoothed. -->
   <Image x:Name="Office" Width="864" Height="440" Stretch="Fill" SnapsToDevicePixels="True"
          RenderOptions.BitmapScalingMode="NearestNeighbor" />

@@ -5,9 +5,36 @@ A small Windows desktop widget: an isometric pixel-art office where Codex, Claud
 - **Click a mini** to bring that agent's window forward. **Drag** the office to move it; the position is remembered.
 - **Right-click** to cycle an agent through auto, forced working, and forced ready, to snap to a corner, or to hide.
 - **Tray icon:** click to show or hide the office. It flashes and plays a sound when an agent starts waiting for you.
-- Starting the same executable again replaces the running copy.
+- **Rest the mouse on a mini** for its project, git branch, time on the task, and last test result.
+- **The whiteboard** counts today's finished tasks and passed and failed test runs. Click it for the full recap.
+- The windows follow the time of day, and the office decorates itself in December and late October.
+- Only one office runs per signed-in user. Starting Agent Desk again, from any folder, replaces the running copy.
 
-## Run
+## Install
+
+Download `AgentDesk-Setup.exe` from the [latest release](https://github.com/cosmintoncean/AgentDesk/releases/latest) and run it. It needs no administrator rights. The installed copy looks for a new release when it starts and every six hours, checks the download against GitHub's checksum, and restarts as the new version. **Right-click > Check for updates** does the same at once.
+
+## Live updates and approvals
+
+Without setup, Agent Desk reads session logs, which show most things a second or two late and cannot show permission prompts. Right-click and choose **Live updates from Claude**, **Codex**, or **Grok** to add hooks to that agent. The office then knows at once when a turn starts, ends, or needs you.
+
+| | Claude Code | Codex | Grok |
+| --- | --- | --- | --- |
+| Hooks are added to | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.grok/hooks/agentdesk.json` |
+| Afterwards | Start a new session | Restart, then trust the hooks when Codex asks | Restart |
+| Approve from the office | Yes. The terminal prompt works at the same time | Yes. The terminal prompt appears after the card is closed, or after 30 seconds | No, only shows that it waits |
+
+When Claude or Codex asks for permission, a card beside the office shows the whole command. **Allow once** and **Deny** answer it; **Answer in terminal** or no answer leaves the decision to the agent's own prompt. Nothing is ever allowed without a click.
+
+Your other settings in those files are kept, and the first change leaves a copy named `.before-agentdesk`. Choose the menu item again to remove the hooks. Uninstalling removes them too. Reports go only to `127.0.0.1:47831` on this PC and must carry a secret kept in `%LOCALAPPDATA%\AgentDesk`. Prompts, replies, and tool output are not stored.
+
+## Alerts
+
+- An agent that needs you gets a sound and a flashing tray icon, then up to three reminders, five minutes apart. An agent that is working but silent for 15 minutes is mentioned once.
+- **Phone alerts** send a message through [ntfy](https://ntfy.sh) when an agent needs you, or finishes a task longer than five minutes, and the PC has not been touched for three minutes. They are off until you turn them on, and name only the agent.
+- Minis react when a test command passes or fails. **Watch GitHub CI** also checks the branch each agent works on once a minute through the [`gh`](https://cli.github.com) command, which must be installed and signed in.
+
+## Run from source
 
 Build with the .NET 8 SDK on Windows:
 
@@ -21,7 +48,7 @@ An agent is in the office while a process with `codex`, `claude`, or `grok` in i
 
 Limits:
 
-- Grok has no supported session log, so it shows as idle while it runs. Use the right-click menu to change it.
+- Without live updates, Grok only shows as idle while it runs.
 - Logs do not record permission prompts directly. A file edit pending for over 10 seconds counts as waiting, as does a Codex command that asked for extra permissions. A Claude command awaiting permission looks like a running one.
 
 ### Check without Windows
@@ -34,10 +61,8 @@ dotnet run --project tools/OfficeCheck
 dotnet run --project tools/ArtPreview -- Assets/comaapps-logo.png preview
 ```
 
-Installed copies check the public GitHub Releases feed every six hours and automatically stage and apply a newer Windows x64 release. Development copies do not self-update. Pushing a version tag such as `v1.0.1` builds the self-contained executable and publishes it as a release asset through the included GitHub Actions workflow.
+## Publish a release
 
-## Build the installer package
+Push a tag such as `v1.1.0`. GitHub Actions checks the app, stamps that version into it, builds the installer, and publishes a release with `AgentDesk-Setup.exe` and `AgentDesk.exe`. Installed copies download `AgentDesk.exe`, so that name must stay.
 
-GitHub Actions also builds a conventional per-user `AgentDesk-Setup.exe` with Inno Setup when a version tag is pushed. The setup installs under `%LOCALAPPDATA%\Programs\AgentDesk`, creates a Start menu shortcut, offers an optional desktop shortcut, and can launch Agent Desk when setup finishes.
-
-Run `./build-installer.ps1` in PowerShell. This publishes a self-contained Windows x64 build and creates `dist/AgentDesk-Installer.zip`. Extract the ZIP and run `Install-AgentDesk.cmd`. The installer copies Agent Desk to `%LOCALAPPDATA%\Programs\AgentDesk` and adds Start menu and desktop shortcuts. It does not require administrator rights. To remove it, use the included uninstall shortcut or `Uninstall-AgentDesk.cmd` from the extracted package.
+`./build-installer.ps1 -Version 1.1.0` builds a ZIP package locally instead, in `dist/AgentDesk-Installer.zip`. Extract it and run `Install-AgentDesk.cmd`.

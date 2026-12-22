@@ -34,6 +34,22 @@ foreach (var (name, view) in views)
         }
     }
 
+// Times of day, seasons, moods, nameplates and the whiteboard.
+Mini Plated(Mini m, string plate) => m with { Plate = plate };
+Mini[] team = [Plated(Seat(Codex, MiniPose.Work, "tests passed") with { Mood = Mood.Cheer }, "agentdesk"), Plated(Seat(Claude, MiniPose.Work, "tests failed") with { Mood = Mood.Slump }, "my-site"),
+    Plated(Seat(Grok, MiniPose.Wait, "approve bash 6m"), "x9"), Idle(Codex, "", true)];
+BoardRow[] rows = [new(12, 8, 1), new(7, 23, 0), new(0, 0, 14)];
+foreach (var (name, view) in views)
+    foreach (var (when, around) in new[] { ("day", new Ambience(12, Season.None)), ("dawn", new Ambience(7, Season.None)), ("winter", new Ambience(22, Season.Winter)), ("halloween", new Ambience(18, Season.Halloween)) })
+    {
+        uint[] px = art.Render(team, view, 0, 5, around, rows);
+        if (px.Any(p => p >> 24 is not (0 or 255))) { bad++; Console.WriteLine($"{name}/{when}: partial alpha"); }
+        int board = 0;
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (art.HitsBoard(x, y)) board++;
+        if (board < 300) { bad++; Console.WriteLine($"{name}/{when}: whiteboard has only {board} clickable pixels"); }
+        Png.Write(Path.Combine(dir, $"{name}-{when}.png"), px, W, H, 2);
+    }
+
 // Outside minis must be hidden by the wall, in every view.
 foreach (var (name, view) in views)
 {

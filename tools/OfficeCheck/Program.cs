@@ -119,6 +119,9 @@ foreach (var view in new OfficeView[] { new(false, false), new(true, false), new
         Check(Main(a) is { Seated: true, Pose: MiniPose.Work, Badge: 2, Bubble: "editing files" }, $"{view}: {a} works");
     Check(sim.Minis().Count(m => m is { Extra: true, Pose: MiniPose.Stand, Bubble: null }) == 3, $"{view}: extras in the office");
     Check(sim.Door == 0, $"{view}: door closed again");
+    sim.SetView(view with { FlipY = !view.FlipY });
+    Check(sim.Minis().TrueForAll(m => m.Pose != MiniPose.Walk), $"{view}: nobody gets up when the office turns");
+    sim.SetView(view);
     sim.SetStatus(AgentKind.Claude, new(AgentState.Waiting));
     Check(Main(AgentKind.Claude) is { Pose: MiniPose.Wait, Bubble: "?" }, $"{view}: waits");
     sim.SetStatus(AgentKind.Claude, new(AgentState.Done));
@@ -138,6 +141,229 @@ foreach (var view in new OfficeView[] { new(false, false), new(true, false), new
     Run(14);
     Check(sim.Minis().Count == 0 && sim.Door == 0, $"{view}: everyone left");
     art.Render(sim.Minis(), sim.View, sim.Door, sim.Tick);
+}
+
+// ---- Test runs in logs
+string LogCall(string id, string command) => Line(new { type = "assistant", timestamp = At(9), message = new { content = new[] { new { type = "tool_use", id, name = "Bash", input = new { command } } } } });
+string LogResult(string id, string content, bool error) => Line(new { type = "user", timestamp = At(5), message = new { content = new[] { new { type = "tool_result", tool_use_id = id, content, is_error = error } } } });
+bool? ClaudeRun(string command, string output, bool error) => SessionLog.ReadClaude([LogCall("t1", command), LogResult("t1", output, error)], now)?.Check?.Passed;
+Check(ClaudeRun("cd app && npm test", Secret, false) == true, "claude log: tests pass");
+Check(ClaudeRun("dotnet test", "Exit code 1\n" + Secret, true) == false, "claude log: tests fail");
+Check(ClaudeRun("npm test", "The user doesn't want to proceed with this tool use.", true) is null, "claude log: refused is not failed");
+Check(ClaudeRun("npm test | tail -5", "ok", false) is null, "claude log: a pipe hides the exit code");
+Check(ClaudeRun("npm test", "Command running in background with ID: x", false) is null, "claude log: background");
+Check(ClaudeRun("git commit -m 'latest test'", "ok", false) is null, "claude log: not a test");
+string CodexCall(string command) => Line(new { timestamp = At(9), type = "response_item", payload = new { type = "function_call", name = "exec_command", call_id = "c1", arguments = JsonSerializer.Serialize(new { cmd = command }) } });
+string CodexOut(int code) => Line(new { timestamp = At(5), type = "response_item", payload = new { type = "function_call_output", call_id = "c1", output = $"Wall time: 1 s\nProcess exited with code {code}\nOutput:\nexit code 7" } });
+Check(SessionLog.ReadCodex([meta, CodexCall("pytest -q"), CodexOut(0)], now)?.Check is { Passed: true, Ci: false, CallId: "c1" }, "codex log: tests pass");
+Check(SessionLog.ReadCodex([meta, CodexCall("gh pr checks --watch"), CodexOut(1)], now)?.Check is { Passed: false, Ci: true }, "codex log: ci fails");
+
+// ---- Hook events
+string Hook(string name, object? more = null, string id = "s1")
+{
+    var all = new Dictionary<string, object?> { ["session_id"] = id, ["cwd"] = "/work/site", ["hook_event_name"] = name, ["prompt"] = Secret };
+    if (more is not null) foreach (var p in more.GetType().GetProperties()) all[p.Name] = p.GetValue(more);
+    return Line(all);
+}
+{
+    var board = new HookBoard();
+    var t = DateTime.UtcNow;
+    SessionReading Now(AgentKind a = AgentKind.Claude) => board.Merge(a, [], t).Single();
+    ApprovalAsk? Send(string name, object? more = null, AgentKind from = AgentKind.Claude) { t = t.AddSeconds(3); return board.Handle(from, Hook(name, more), t)?.Ask; }
+    Send("UserPromptSubmit");
+    Check(Now() is { Phase: SessionPhase.Busy, Detail: "thinking", Live: true, Project: "site" }, "hook: turn starts");
+    var began = Now().Started;
+    var bash = new { tool_name = "Bash", tool_input = new { command = "rm -rf build\u202E", dangerouslyDisableSandbox = true } };
+    Send("PreToolUse", bash);
+    Check(Now() is { Detail: "running command" } && Now().Started == began, "hook: command");
+    var ask = Send("PermissionRequest", bash);
+    Check(Now() is { Phase: SessionPhase.Waiting, Detail: "approve Bash" }, "hook: wait reason names the tool");
+    Check(ask?.Summary == "rm -rf build<U+202E>\ndangerouslyDisableSandbox: True", "hook: card shows every argument and hidden characters: " + ask?.Summary);
+    board.Hold(ask!, true, false, t);
+    Send("PostToolUse", new { tool_name = "Read", tool_input = new { file_path = "a" } });
+    Check(Now().Phase == SessionPhase.Waiting, "hook: a parallel tool does not hide the question");
+    Send("PostToolUse", bash);
+    Check(Now().Phase == SessionPhase.Busy, "hook: the approved call ends the wait");
+    Send("Notification", new { notification_type = "permission_prompt" });
+    Check(Now() is { Phase: SessionPhase.Waiting, Detail: "approval" }, "hook: sandbox request");
+    Send("Notification", new { notification_type = "idle_prompt" });
+    Send("PermissionRequest", new { tool_name = "AskUserQuestion", tool_input = new { q = Secret } });
+    Check(Now() is { Phase: SessionPhase.Waiting, Detail: "question" }, "hook: question has no approval card");
+    Send("Stop");
+    Check(Now() is { Phase: SessionPhase.Finished, Started: null }, "hook: turn ends");
+    board.Handle(AgentKind.Claude, Hook("PreToolUse", bash), t.AddSeconds(.5));
+    Check(Now().Phase == SessionPhase.Finished, "hook: a late event does not restart the turn");
+    Check(!Now().ToString().Contains(Secret), "hook: no text kept");
+    // The same session in the log: the newer source wins.
+    SessionReading Log(int after) => new(SessionPhase.Busy, "thinking", "/work/site", t.AddSeconds(after)) { Id = "s1" };
+    Check(board.Merge(AgentKind.Claude, [Log(-5)], t).Single().Phase == SessionPhase.Finished, "merge: hook wins");
+    Check(board.Merge(AgentKind.Claude, [Log(9)], t).Single().Phase == SessionPhase.Busy, "merge: newer log wins");
+    Send("SessionEnd");
+    Check(board.Merge(AgentKind.Claude, [Log(-5)], t).Count == 0, "merge: a closed session is gone");
+    // Grok runs Claude's hooks too.
+    t = t.AddSeconds(3);
+    board.Handle(AgentKind.Claude, Line(new { hookEventName = "pre_tool_use", hook_event_name = "PreToolUse", sessionId = "g1", cwd = "/work/g", toolName = "run_terminal_command" }), t);
+    Check(Now(AgentKind.Grok) is { Detail: "running command", Project: "g" }, "hook: grok is not taken for claude");
+    // Tests, counted once even when the log shows the same call.
+    var test = new { tool_name = "Bash", tool_input = new { command = "npm test" }, tool_use_id = "u1", tool_response = Secret };
+    Send("PostToolUse", test);
+    Send("PostToolUse", test);
+    var logged = new SessionReading(SessionPhase.Busy, null, null, t) { Id = "s1", Check = new(default, true, false, "u1", t) };
+    board.Merge(AgentKind.Claude, [logged], t);
+    Check(board.TakeChecks() is [{ Passed: true, Agent: AgentKind.Claude }], "hook: a test run counts once");
+    board.Merge(AgentKind.Codex, [logged with { Check = new(default, false, false, "old", DateTime.UtcNow.AddHours(-1)) }], t);
+    Check(board.TakeChecks().Count == 0, "log: runs from before the start are ignored");
+}
+
+// ---- Hook server
+{
+    var board = new HookBoard();
+    using var server = new HookServer(board, "tok") { Hold = TimeSpan.FromSeconds(1) };
+    PendingApproval? open = null;
+    int closed = 0;
+    server.ApprovalOpened += p => open = p;
+    server.ApprovalClosed += _ => closed++;
+    Check(server.Start(0), "server starts");
+    using var second = new HookServer(board, "tok");
+    Check(!second.Start(server.Port), "server: a taken port is no error");
+    using var http = new HttpClient { BaseAddress = new($"http://127.0.0.1:{server.Port}") };
+    async Task<(int, string)> Post(string path, string body, bool browser = false)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body) };
+        if (browser) request.Headers.Add("Origin", "https://example.com");
+        using var r = await http.SendAsync(request);
+        return ((int)r.StatusCode, await r.Content.ReadAsStringAsync());
+    }
+    async Task<PendingApproval> Opened() { for (int i = 0; i < 100 && open is null; i++) await Task.Delay(10); var p = open!; open = null; return p; }
+    string good = HookConfig.Address("tok", AgentKind.Claude), request = Hook("PermissionRequest", new { tool_name = "Bash", tool_input = new { command = "ls" } });
+    Check((await Post(good, Hook("UserPromptSubmit"))) == (200, ""), "server: event");
+    Check((await Post("/agentdesk/bad/claude", Hook("Stop"))).Item1 == 403, "server: wrong secret");
+    Check((await Post(good, Hook("Stop"), true)).Item1 == 403, "server: a web page is refused");
+    Check((await http.GetAsync(good)).StatusCode == System.Net.HttpStatusCode.Forbidden, "server: only POST");
+    Check(board.Merge(AgentKind.Claude, [], DateTime.UtcNow).Single().Phase == SessionPhase.Busy, "server: refused events change nothing");
+    try { await Post(good, "{broken"); } catch (HttpRequestException) { }
+    foreach (bool allow in new[] { true, false })
+    {
+        var call = Post(good, request);
+        (await Opened()).Resolve(allow);
+        string reply = (await call).Item2;
+        using var doc = JsonDocument.Parse(reply);
+        var output = doc.RootElement.GetProperty("hookSpecificOutput");
+        Check(output.GetProperty("hookEventName").GetString() == "PermissionRequest" && output.GetProperty("decision").GetProperty("behavior").GetString() == (allow ? "allow" : "deny"), "server: answer " + reply);
+    }
+    var silent = Post(good, request);
+    var late = await Opened();
+    Check((await silent) == (200, ""), "server: no answer means no decision");
+    late.Resolve(true);
+    Check(late.Answer.Result is null, "server: a click after the hold does nothing");
+    Check(board.Merge(AgentKind.Claude, [], DateTime.UtcNow).Single().Phase == SessionPhase.Waiting, "server: still waiting in the terminal");
+    var ended = Post(good, request);
+    await Opened();
+    await Post(good, Hook("Stop"));
+    Check((await ended) == (200, ""), "server: the turn ending closes the card");
+    // The agent hangs up.
+    using (var raw = new System.Net.Sockets.TcpClient("127.0.0.1", server.Port))
+    {
+        raw.GetStream().Write(System.Text.Encoding.UTF8.GetBytes($"POST {good} HTTP/1.1\r\nContent-Length: {System.Text.Encoding.UTF8.GetByteCount(request)}\r\n\r\n{request}"));
+        await Opened();
+    }
+    await Task.Delay(200);
+    Check(closed == 5, $"server: every card closes ({closed})");
+    server.ApprovalsEnabled = false;
+    Check((await Post(good, request)) == (200, ""), "server: approvals switched off");
+}
+
+// ---- Hook files
+foreach (var agent in Enum.GetValues<AgentKind>())
+{
+    const string Mine = """{ "model": "x", "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "say ü & <done>" } ] } ] } }""";
+    string added = HookConfig.Edit(Mine, agent, @"C:\Users\me\AppData\Local\AgentDesk\agentdesk-hook.cmd");
+    Check(added.Contains("say ü & <done>") && added.Contains("\"model\": \"x\""), $"{agent}: other settings stay");
+    Check(HookConfig.Edit(added, agent, @"C:\Users\me\AppData\Local\AgentDesk\agentdesk-hook.cmd") == added, $"{agent}: connecting twice changes nothing");
+    Check(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(HookConfig.Edit(added, agent, null)), System.Text.Json.Nodes.JsonNode.Parse(Mine)), $"{agent}: disconnecting restores the file");
+    Check(HookConfig.Edit(HookConfig.Edit(null, agent, "agentdesk-hook.cmd"), agent, null).Trim() == "{}", $"{agent}: nothing left over");
+    Check(added.Contains("PermissionRequest") == (agent != AgentKind.Grok), $"{agent}: approvals only where supported");
+}
+foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
+{
+    bool refused = false;
+    try { HookConfig.Edit(broken, AgentKind.Claude, "x"); } catch (JsonException) { refused = true; }
+    Check(refused, "a file that cannot be kept intact is refused: " + broken);
+}
+
+// ---- Long waits and quiet spells
+{
+    var waits = new StatusTracker();
+    var attention = new Attention();
+    AgentStatus At2(SessionPhase phase, double minutes, double last) => waits.Update(AgentKind.Claude, true, [new(phase, "x", "/a", now.AddMinutes(last)) { Id = "1" }], null, now.AddMinutes(minutes));
+    Alert Ask(AgentStatus s, double minutes) => attention.Update(AgentKind.Claude, s, 5, now.AddMinutes(minutes));
+    var alerts = new List<Alert>();
+    for (int m = 0; m <= 40; m++) alerts.Add(Ask(At2(SessionPhase.Waiting, m, 0), m));
+    Check(alerts[0] == Alert.NeedsYou && alerts[5] == Alert.StillWaiting && alerts.Count(a => a == Alert.StillWaiting) == 3, "one alert and three reminders");
+    Check(At2(SessionPhase.Waiting, 41, 0).WaitMinutes == 41, "wait time");
+    Check(At2(SessionPhase.Busy, 50, 45) is { QuietMinutes: 0 }, "a short silence is normal");
+    var quiet = At2(SessionPhase.Busy, 65, 45);
+    Check(quiet.QuietMinutes == 20 && Ask(quiet, 65) == Alert.GoneQuiet && Ask(quiet, 66) == Alert.None, "a long silence alerts once");
+    Check(OfficeSim.BubbleText(new(AgentState.Waiting, "approve Bash") { WaitMinutes = 6 }) == "approve Bash 6m", "bubble shows the wait");
+}
+
+// ---- Recap
+{
+    string file = Path.Combine(Path.GetTempPath(), $"recap-{Guid.NewGuid()}.json");
+    var day = new DateTime(2030, 1, 1, 23, 50, 0);
+    var recap = new Recap(file);
+    void Tell(AgentState state, int seconds) { day = day.AddSeconds(seconds); recap.Update(new Dictionary<AgentKind, AgentStatus> { [AgentKind.Grok] = new(state) }, day); }
+    Tell(AgentState.Busy, 0); Tell(AgentState.Busy, 10); Tell(AgentState.Busy, 7200); Tell(AgentState.Busy, 10);
+    day = new(2030, 1, 1, 23, 55, 0);
+    Check(recap[AgentKind.Grok].Tasks == 0, "recap: nothing finished yet");
+    recap = new Recap(file); day = new(2030, 1, 2, 9, 0, 0);
+    Tell(AgentState.Busy, 0); Tell(AgentState.Busy, 10); Tell(AgentState.Waiting, 1); Tell(AgentState.Done, 1); Tell(AgentState.Done, 1);
+    recap.Add(new(AgentKind.Grok, false, false));
+    recap.Save(day);
+    var loaded = new Recap(file)[AgentKind.Grok];
+    Check(loaded is { Tasks: 1, TimesNeeded: 1, ChecksFailed: 1, WorkSeconds: 10 }, $"recap: survives a restart {loaded}");
+    Tell(AgentState.Idle, 86400);
+    Check(recap[AgentKind.Grok].Tasks == 0, "recap: new day, clean board");
+    File.Delete(file);
+}
+
+// ---- CI, git, dates and versions
+{
+    var ci = new CiWatcher();
+    string Run2(int id, string status, string result) => $$"""[{"databaseId":{{id}},"status":"{{status}}","conclusion":"{{result}}"}]""";
+    Check(ci.Observe("a", Run2(1, "completed", "failure")) is null, "ci: old results stay silent");
+    Check(ci.Observe("a", Run2(2, "in_progress", "")) is null && ci.Observe("a", Run2(2, "completed", "success")) == true && ci.Observe("a", Run2(2, "completed", "success")) is null, "ci: a finished run reports once");
+    Check(ci.Observe("a", Run2(3, "completed", "failure")) == false && ci.Observe("a", Run2(4, "completed", "cancelled")) is null && ci.Observe("b", "[]") is null, "ci: failed, cancelled and none");
+
+    string repo = Directory.CreateTempSubdirectory("git").FullName, tree = Path.Combine(repo, "tree"), deep = Path.Combine(repo, "src", "x");
+    Directory.CreateDirectory(Path.Combine(repo, ".git", "worktrees", "t")); Directory.CreateDirectory(tree); Directory.CreateDirectory(deep);
+    File.WriteAllText(Path.Combine(repo, ".git", "HEAD"), "ref: refs/heads/feature/one\n");
+    File.WriteAllText(Path.Combine(tree, ".git"), "gitdir: ../.git/worktrees/t\n");
+    File.WriteAllText(Path.Combine(repo, ".git", "worktrees", "t", "HEAD"), "0123456789abcdef\n");
+    Check(GitInfo.Branch(deep) == "feature/one" && GitInfo.Branch(tree) == "0123456" && GitInfo.Branch(null) is null && GitInfo.Branch("/none/here") is null, "git branch");
+    Directory.Delete(repo, true);
+
+    Season On(int m, int d) => Ambience.At(new(2030, m, d), true).Season;
+    Check(On(12, 1) == Season.Winter && On(1, 6) == Season.Winter && On(1, 7) == Season.None && On(10, 31) == Season.Halloween && On(11, 1) == Season.None, "seasons");
+    Check(Ambience.At(new(2030, 12, 24), false).Season == Season.None, "decorations off");
+
+    Version built = new(1, 1, 0, 0);
+    Check(AgentDesk.UpdateVersion.IsNewer("v1.1.1", built) && AgentDesk.UpdateVersion.IsNewer("v1.10", built), "newer release");
+    Check(!AgentDesk.UpdateVersion.IsNewer("v1.1.0", built) && !AgentDesk.UpdateVersion.IsNewer("v1.0.0", built) && !AgentDesk.UpdateVersion.IsNewer("nightly", built) && !AgentDesk.UpdateVersion.IsNewer(null, built), "same, older and odd tags");
+}
+
+// ---- Reactions
+{
+    var sim = new OfficeSim();
+    sim.SetStatus(AgentKind.Claude, new(AgentState.Busy, "editing files", "proj"));
+    for (int i = 0; i < 240; i++) sim.Advance(.05);
+    sim.React(new(AgentKind.Claude, false, false));
+    Check(sim.Minis()[0] is { Mood: Mood.Slump, Bubble: "tests failed", Plate: "proj" }, "reacts to failed tests");
+    sim.SetStatus(AgentKind.Claude, new(AgentState.Waiting, "approve Bash"));
+    Check(sim.Minis()[0] is { Mood: Mood.None, Bubble: "approve Bash" }, "a question comes before a reaction");
+    sim.SetStatus(AgentKind.Claude, new(AgentState.Busy, "thinking"));
+    for (int i = 0; i < 130; i++) sim.Advance(.05);
+    Check(sim.Minis()[0] is { Mood: Mood.None, Bubble: "thinking" }, "the reaction ends");
 }
 
 Console.WriteLine($"{passed} passed, {failed} failed");
