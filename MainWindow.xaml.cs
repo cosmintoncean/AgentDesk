@@ -1,128 +1,183 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using AgentDesk.Agents;
+using AgentDesk.Art;
+using AgentDesk.Office;
 
 namespace AgentDesk;
 
 public partial class MainWindow : Window
 {
-    private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(3) };
-    private readonly DispatcherTimer motion = new() { Interval = TimeSpan.FromMilliseconds(180) };
-    private readonly DispatcherTimer messageCycle = new() { Interval = TimeSpan.FromSeconds(7) };
-    private bool? codexOverride, claudeOverride, grokOverride;
-    private bool codexWorking, claudeWorking, grokWorking;
-    private bool codexWasWorking, claudeWasWorking, grokWasWorking;
-    private int codexPhrase, claudePhrase, grokPhrase, motionFrame;
-    private static readonly string[] CodexPhrases = ["Tracing the logic…", "Checking the diff…", "Untangling a bug…", "Running the tests…", "Polishing the fix…"];
-    private static readonly string[] ClaudePhrases = ["Thinking it through…", "Shaping a reply…", "Finding the right words…", "Reviewing the details…", "Making it clearer…"];
-    private static readonly string[] GrokPhrases = ["Connecting the dots…", "Scanning the signals…", "Following a lead…", "Crunching the data…", "Checking what’s new…"];
+    private const int EdgeGap = 12;
+
+    private readonly DispatcherTimer motion = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(60) };
+    private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private readonly WriteableBitmap bitmap = new(OfficeArt.Width, OfficeArt.Height, 96, 96, PixelFormats.Bgra32, null);
+    private readonly Dictionary<AgentKind, bool?> forced = Enum.GetValues<AgentKind>().ToDictionary(a => a, _ => (bool?)null);
+    private readonly Dictionary<AgentKind, AgentState> shown = [];
+    private readonly AgentMonitor monitor = new();
+    private readonly OfficeSim sim = new();
+    private readonly OfficeArt art = LoadArt();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private List<Mini> minis = [];
+    private bool polling;
+
+    /// <summary>Raised once, with the agent's name, each time an agent starts to need the user.</summary>
+    public event Action<string>? AgentWaiting;
 
     public MainWindow()
     {
         InitializeComponent();
-        Loaded += (_, _) => PlaceOnTaskbar();
-        poll.Tick += (_, _) => RefreshStatuses();
-        motion.Tick += (_, _) => AnimateCompanions();
-        messageCycle.Tick += (_, _) => CycleMessages();
-        poll.Start();
+        Office.Source = bitmap;
+        ContextMenu = new ContextMenu();
+        ContextMenu.Opened += (_, _) => FillMenu(ContextMenu);
+        FillMenu(ContextMenu);
+        RestorePosition();
+        // The monitor is only known once the window exists.
+        SourceInitialized += (_, _) => UpdateView();
+        // Alt+F4 hides, like the menu does. Quit is in the tray, and Shutdown ignores this.
+        Closing += (_, e) => { e.Cancel = true; Hide(); };
+        motion.Tick += (_, _) => Step();
+        poll.Tick += (_, _) => Poll();
         motion.Start();
-        messageCycle.Start();
-        RefreshStatuses();
-        var menu = new System.Windows.Controls.ContextMenu();
-        menu.Items.Add(Menu("Codex · cycle status mode", () => { codexOverride = Next(codexOverride); RefreshStatuses(); }));
-        menu.Items.Add(Menu("Claude · cycle status mode", () => { claudeOverride = Next(claudeOverride); RefreshStatuses(); }));
-        menu.Items.Add(Menu("Grok · cycle status mode", () => { grokOverride = Next(grokOverride); RefreshStatuses(); }));
-        menu.Items.Add(new System.Windows.Controls.Separator());
-        menu.Items.Add(Menu("Hide companions", Hide));
-        ContextMenu = menu;
+        poll.Start();
+        Step();
+        Poll();
     }
 
-    private static System.Windows.Controls.MenuItem Menu(string label, Action action)
+    private static OfficeArt LoadArt()
     {
-        var item = new System.Windows.Controls.MenuItem { Header = label };
-        item.Click += (_, _) => action();
-        return item;
+        using var stream = System.Windows.Application.GetResourceStream(new Uri("Assets/comaapps-logo.png", UriKind.Relative)).Stream;
+        var frame = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var logo = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+        var pixels = new uint[logo.PixelWidth * logo.PixelHeight];
+        logo.CopyPixels(pixels, logo.PixelWidth * 4, 0);
+        return new OfficeArt(pixels, logo.PixelWidth, logo.PixelHeight);
     }
 
-    private static bool? Next(bool? current) => current switch { null => true, true => false, _ => null };
-
-    private void PlaceOnTaskbar()
+    private void Step()
     {
-        var area = SystemParameters.WorkArea;
-        Left = area.Right - Width - 20;
-        Top = area.Bottom - Height - 12;
+        sim.Advance(clock.Elapsed.TotalSeconds);
+        clock.Restart();
+        if (!IsVisible && IsLoaded) return;
+        minis = sim.Minis();
+        uint[] frame = art.Render(minis, sim.View, sim.Door, sim.Tick);
+        bitmap.WritePixels(new Int32Rect(0, 0, OfficeArt.Width, OfficeArt.Height), frame, OfficeArt.Width * 4, 0);
     }
 
-    private void WindowDrag(object sender, MouseButtonEventArgs e)
+    private async void Poll()
     {
-        if (e.ChangedButton == MouseButton.Left) DragMove();
-    }
-
-    private static bool HasProcess(string fragment)
-    {
-        try { return Process.GetProcesses().Any(p => { try { return p.ProcessName.Contains(fragment, StringComparison.OrdinalIgnoreCase); } catch { return false; } }); }
-        catch { return false; }
-    }
-
-    private void RefreshStatuses()
-    {
-        codexWorking = codexOverride ?? HasProcess("codex");
-        claudeWorking = claudeOverride ?? HasProcess("claude");
-        grokWorking = grokOverride ?? HasProcess("grok");
-        SetStatus(CodexState, CodexDot, CodexBubble, CodexMessage, codexWorking, CodexPhrases, ref codexPhrase, ref codexWasWorking);
-        SetStatus(ClaudeState, ClaudeDot, ClaudeBubble, ClaudeMessage, claudeWorking, ClaudePhrases, ref claudePhrase, ref claudeWasWorking);
-        SetStatus(GrokState, GrokDot, GrokBubble, GrokMessage, grokWorking, GrokPhrases, ref grokPhrase, ref grokWasWorking);
-    }
-
-    private static void SetStatus(System.Windows.Controls.TextBlock label, System.Windows.Shapes.Ellipse dot,
-        System.Windows.Controls.Border bubble, System.Windows.Controls.TextBlock message, bool active,
-        string[] phrases, ref int phraseIndex, ref bool wasWorking)
-    {
-        label.Text = active ? "At work" : "Ready";
-        dot.Fill = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(active ? "#FFFFB86B" : "#FF51D3A0"));
-        bubble.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        if (active && !wasWorking)
+        if (polling) return;
+        polling = true;
+        try
         {
-            phraseIndex = 0;
-            message.Text = phrases[phraseIndex];
+            var modes = new Dictionary<AgentKind, bool?>(forced);
+            var result = await Task.Run(() => monitor.Poll(modes));
+            foreach (var (agent, status) in result)
+            {
+                sim.SetStatus(agent, status);
+                bool starts = status.State == AgentState.Waiting && shown.GetValueOrDefault(agent) != AgentState.Waiting;
+                shown[agent] = status.State;
+                if (starts) AgentWaiting?.Invoke(agent.ToString());
+            }
         }
-        wasWorking = active;
+        catch (Exception e) { Debug.WriteLine(e); /* One failed poll must not stop the office. */ }
+        finally { polling = false; }
     }
 
-    private void CycleMessages()
-    {
-        CycleMessage(codexWorking, CodexMessage, CodexPhrases, ref codexPhrase);
-        CycleMessage(claudeWorking, ClaudeMessage, ClaudePhrases, ref claudePhrase);
-        CycleMessage(grokWorking, GrokMessage, GrokPhrases, ref grokPhrase);
-    }
+    // ---- Mouse --------------------------------------------------------------------------------------------
 
-    private static void CycleMessage(bool active, System.Windows.Controls.TextBlock message, string[] phrases, ref int index)
+    private void OnPress(object sender, MouseButtonEventArgs e)
     {
-        if (!active) return;
-        index = (index + 1) % phrases.Length;
-        message.Text = phrases[index];
-    }
-
-    private void AnimateCompanions()
-    {
-        motionFrame++;
-        Animate(CodexMini, CodexKeyboard, CodexBubble, codexWorking, motionFrame);
-        Animate(ClaudeMini, ClaudeKeyboard, ClaudeBubble, claudeWorking, motionFrame + 2);
-        Animate(GrokMini, GrokKeyboard, GrokBubble, grokWorking, motionFrame + 4);
-    }
-
-    private static void Animate(System.Windows.FrameworkElement mini, System.Windows.FrameworkElement keyboard,
-        System.Windows.Controls.Border bubble, bool active, int frame)
-    {
-        if (mini.RenderTransform is System.Windows.Media.TranslateTransform transform)
-            transform.Y = Math.Sin(frame * (active ? 0.72 : 0.26)) * (active ? 2.2 : 0.8);
-        keyboard.Opacity = active && frame % 2 == 0 ? 0.62 : 1;
-        if (active)
+        // Look up the mini first: it may walk on while the button is down.
+        var at = e.GetPosition(Office);
+        int index = art.HitTest((int)(at.X / 2), (int)(at.Y / 2));
+        AgentKind? agent = index >= 0 && index < minis.Count ? minis[index].Agent : null;
+        double left = Left, top = Top;
+        DragMove(); // Returns when the button is released.
+        if (Math.Abs(Left - left) + Math.Abs(Top - top) < 3)
         {
-            bubble.Margin = new Thickness(0, 2 + Math.Sin(frame * 0.14) * 2, 0, 0);
-            bubble.Opacity = 0.87 + (Math.Sin(frame * 0.14) + 1) * 0.065;
+            if (agent is { } clicked) WindowFocus.Focus(clicked);
+            return;
         }
+        UpdateView();
+        new OfficeSettings(Left, Top).Save();
+    }
+
+    private void FillMenu(ContextMenu menu)
+    {
+        menu.Items.Clear();
+        foreach (var agent in Enum.GetValues<AgentKind>())
+        {
+            string mode = forced[agent] switch { null => "auto", true => "forced working", false => "forced ready" };
+            Add($"{agent}: {mode}", () =>
+            {
+                forced[agent] = forced[agent] switch { null => true, true => false, _ => null };
+                Poll();
+            });
+        }
+        menu.Items.Add(new Separator());
+        Add("Snap to bottom right", () => Snap(true, true));
+        Add("Snap to bottom left", () => Snap(false, true));
+        Add("Snap to top right", () => Snap(true, false));
+        Add("Snap to top left", () => Snap(false, false));
+        menu.Items.Add(new Separator());
+        Add("Hide office", Hide);
+
+        void Add(string label, Action action)
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+    }
+
+    // ---- Position -----------------------------------------------------------------------------------------
+
+    private void RestorePosition()
+    {
+        var saved = OfficeSettings.Load();
+        var desk = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        // Ignore a position left on a monitor that is no longer there.
+        if (saved is { Left: { } left, Top: { } top } && desk.Contains(new System.Windows.Point(left + Width / 2, top + Height / 2)))
+        {
+            (Left, Top) = (left, top);
+            UpdateView();
+        }
+        else Snap(true, true, save: false);
+    }
+
+    private void Snap(bool right, bool bottom, bool save = true)
+    {
+        var area = WorkArea();
+        Left = right ? area.Right - Width - EdgeGap : area.Left + EdgeGap;
+        Top = bottom ? area.Bottom - Height - EdgeGap : area.Top + EdgeGap;
+        UpdateView();
+        if (save) new OfficeSettings(Left, Top).Save();
+    }
+
+    /// <summary>The office is drawn for the bottom right corner and turned for the others.</summary>
+    private void UpdateView()
+    {
+        var area = WorkArea();
+        sim.SetView(new OfficeView(
+            FlipX: Left + Width / 2 < area.Left + area.Width / 2,
+            FlipY: Top + Height / 2 < area.Top + area.Height / 2));
+    }
+
+    /// <summary>Work area of the monitor the office is on, in WPF units.</summary>
+    private Rect WorkArea()
+    {
+        // Before the window is on screen it has no monitor yet.
+        if (PresentationSource.FromVisual(this)?.CompositionTarget is not { } target) return SystemParameters.WorkArea;
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var area = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+        return Rect.Transform(new Rect(area.X, area.Y, area.Width, area.Height), target.TransformFromDevice);
     }
 }

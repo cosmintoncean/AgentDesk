@@ -1,3 +1,5 @@
+using System.IO;
+using System.Net.Http;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -90,13 +92,13 @@ internal static class AppUpdateService
 
         var updaterScript = Path.Combine(updateDir, "apply-update.ps1");
         var processId = Environment.ProcessId;
-        var script = $"""
+        var script = $$"""
             $ErrorActionPreference = 'Stop'
-            $running = Get-Process -Id {processId} -ErrorAction SilentlyContinue
-            while ($null -ne $running) {{ Start-Sleep -Milliseconds 500; $running = Get-Process -Id {processId} -ErrorAction SilentlyContinue }}
-            Move-Item -LiteralPath {Quote(stagedExe)} -Destination {Quote(InstallPath)} -Force
-            Start-Process -FilePath {Quote(InstallPath)} -WorkingDirectory {Quote(Path.GetDirectoryName(InstallPath)!)}
-            Remove-Item -LiteralPath {Quote(updaterScript)} -Force -ErrorAction SilentlyContinue
+            $running = Get-Process -Id {{processId}} -ErrorAction SilentlyContinue
+            while ($null -ne $running) { Start-Sleep -Milliseconds 500; $running = Get-Process -Id {{processId}} -ErrorAction SilentlyContinue }
+            Move-Item -LiteralPath {{Quote(stagedExe)}} -Destination {{Quote(InstallPath)}} -Force
+            Start-Process -FilePath {{Quote(InstallPath)}} -WorkingDirectory {{Quote(Path.GetDirectoryName(InstallPath)!)}}
+            Remove-Item -LiteralPath {{Quote(updaterScript)}} -Force -ErrorAction SilentlyContinue
             """;
         await File.WriteAllTextAsync(updaterScript, script);
         Process.Start(new ProcessStartInfo

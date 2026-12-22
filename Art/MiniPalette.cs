@@ -1,0 +1,161 @@
+namespace AgentDesk.Art;
+
+/// <summary>Colours, head maps and hoodie mark for each agent. Heads look to the viewer's right.</summary>
+internal sealed record Palette(uint Hoodie, uint Hair, uint Skin, uint Blush, uint Pants, uint Shoes, uint Accent,
+    uint LogoMain, uint LogoLight, string[] Logo, string[] Front, string[] Back)
+{
+    public static Palette Of(AgentKind a) => a switch { AgentKind.Codex => Codex, AgentKind.Claude => Claude, _ => Grok };
+
+    // h/H/d hair, s/S skin, b blush, e eye, x accent, c/C/q hoodie.
+    private static readonly Palette Codex = new(0xFF26376B, 0xFF4A3130, 0xFFE8B48C, 0xFFE0937A, 0xFF4B5573, 0xFFE9EDF7, 0xFF5AA9FF,
+        0xFF6FBAFF, 0xFFFFFFFF,
+        [
+            "11.....",
+            ".11....",
+            "..11...",
+            "...11..",
+            "..11...",
+            ".11....",
+            "11..111",
+        ],
+        [
+            "....xxxxx....",
+            "..xxhhhhhxx..",
+            ".xhHHHhhhhhx.",
+            ".hHHhhhhhhhh.",
+            "hhHhhhhhhhhhh",
+            "hhhhhhhshhhsh",
+            "xxhhsshssshss",
+            "xxhssessssess",
+            "xxhssessssess",
+            "xxsbsssssssb.",
+            "..ssssssssss.",
+            "...SSSSSSSS..",
+        ],
+        [
+            "....xxxxx....",
+            "..xxhhhhhxx..",
+            ".xhHHHhhhhhx.",
+            ".hHHhhhhhhhh.",
+            "hhHhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhhhhhhhhxx",
+            "hhhhhhhhhhhxx",
+            "hhhhhhhhhhhxx",
+            ".hhhhhhhhhdxx",
+            "..ddhdhdhdd..",
+            "...SSSSSSS...",
+        ]);
+
+    private static readonly Palette Claude = new(0xFFF3E6D3, 0xFFB5532F, 0xFFF6CDAE, 0xFFF0A08C, 0xFF7A5A4E, 0xFFD9773F, 0xFFF08A4B,
+        0xFFE2662B, 0xFFE2662B,
+        [
+            "...1...",
+            ".1.1.1.",
+            "..111..",
+            "1111111",
+            "..111..",
+            ".1.1.1.",
+            "...1...",
+        ],
+        [
+            "....hhhhh....",
+            "..hhHHHhhhh..",
+            ".hHHHhhhhhhh.",
+            "hhHHhhhhhhhhh",
+            "hhHhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhssssshhhh",
+            "hhhssessssesh",
+            "hhhssessssesh",
+            "hhhbsssssssbh",
+            "hhhsssssssshh",
+            "dhd.SSSSSS.hd",
+        ],
+        [
+            "....hhhhh....",
+            "..hhHHHhhhh..",
+            ".hHHHhhhhhhh.",
+            "hhHHhhhhhhhhh",
+            "hhHhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhdhhhdhhhdhh",
+            "ddhdddhdddhdd",
+        ]);
+
+    private static readonly Palette Grok = new(0xFFA9B2C6, 0xFFE8EAF2, 0xFFA8714F, 0xFF9A5C48, 0xFF33344A, 0xFFF1EDF3, 0xFFB9A7FF,
+        0xFF15151F, 0xFFFFFFFF,
+        [
+            "..111..",
+            ".11111.",
+            "1112211",
+            "1122211",
+            "1122111",
+            ".11111.",
+            "..111..",
+        ],
+        [
+            "..h..hh..h...",
+            ".hhhhhhhhhh.h",
+            ".hhHHhhhhhhhh",
+            "hhHHhhhhhhhh.",
+            ".hHhhhhhhhhhh",
+            "hhhhdhhhdhhhh",
+            "hhhdssdhssdhd",
+            ".hdssessssess",
+            ".hdssessssess",
+            "..sbsssssssb.",
+            "..ssssssssss.",
+            "...SSSSSSSS..",
+        ],
+        [
+            "...h..hh..h..",
+            "h.hhhhhhhhhh.",
+            "hhhHHhhhhhhh.",
+            ".hHHhhhhhhhhh",
+            "hhHhhhhhhhhh.",
+            "hhhhhhhhhhhhh",
+            "hhhhdhhhdhhhh",
+            ".hhhhhhhhhhh.",
+            ".hhhhhdhhhhh.",
+            ".hdhhhhhhhdh.",
+            "..dhddhddhd..",
+            "...SSSSSSS...",
+        ]);
+
+    internal static readonly string[] HoodFront =
+    [
+        "....ccccc....",
+        "..ccCCCcccc..",
+        ".cCCCcccccccq",
+        "ccCCccccccccq",
+        "ccCcqqqqqqqcq",
+        "cccqhhhhhhhqq",
+        "ccqhhhhhhhhhq",
+        "ccqhsessssesq",
+        "ccqssessssesq",
+        "ccqbsssssssbq",
+        ".cqsssssssssq",
+        "..qqSSSSSSqq.",
+    ];
+
+    internal static readonly string[] HoodBack =
+    [
+        "....ccccc....",
+        "..ccCCCcccc..",
+        ".cCCCcccccccq",
+        "ccCCcccccccqq",
+        "ccCccccccccqq",
+        "cccccccccccqq",
+        "cccccccccccqq",
+        "cccccccccccqq",
+        "cccccccccccqq",
+        "ccccccccccqqq",
+        ".cccccccccqq.",
+        "..qqqqqqqqq..",
+    ];
+}

@@ -10,4 +10,7 @@
     <RootNamespace>AgentDesk</RootNamespace>
     <Version>1.0.0</Version>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\comaapps-logo.png" />
+  </ItemGroup>
 </Project>
