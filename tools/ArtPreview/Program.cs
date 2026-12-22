@@ -1,0 +1,181 @@
+// Renders the office without Windows: dotnet run --project tools/ArtPreview -- <logo.png> <output folder>
+using System.Buffers.Binary;
+using System.IO.Compression;
+using AgentDesk.Art;
+using static AgentDesk.Art.AgentKind;
+
+if (args.Length < 2) { Console.Error.WriteLine("usage: ArtPreview <logo.png> <output folder>"); return 1; }
+var (logo, lw, lh) = Png.Read(args[0]);
+string dir = args[1];
+Directory.CreateDirectory(dir);
+var art = new OfficeArt(logo, lw, lh);
+const int W = OfficeArt.Width, H = OfficeArt.Height;
+
+Mini Seat(AgentKind a, MiniPose pose, string text) { var s = OfficeLayout.Seat(a); return new(a, s.X, s.Y, s.Facing, pose) { Seated = true, Bubble = text }; }
+Mini Idle(AgentKind a, string text, bool extra = false) { var s = OfficeLayout.Idle(a, extra); return new(a, s.X, s.Y, s.Facing, MiniPose.Stand) { Extra = extra, Bubble = text }; }
+
+Mini[] busy = [Seat(Codex, MiniPose.Work, "editing files"), Seat(Claude, MiniPose.Wait, "?"), Seat(Grok, MiniPose.Done, "done")];
+Mini[] idle = [Idle(Codex, "agentdesk") with { Badge = 2 }, Idle(Claude, "idle"), Idle(Grok, "my-website")];
+Mini[] full = [Seat(Codex, MiniPose.Wait, "permission"), Seat(Claude, MiniPose.Work, "running command") with { Badge = 1 }, Idle(Grok, "idle"),
+    Idle(Codex, "", true), Idle(Claude, "", true), Idle(Grok, "", true)];
+var views = new (string Name, OfficeView View)[] { ("default", new(false, false)), ("flipx", new(true, false)), ("flipy", new(false, true)), ("flipxy", new(true, true)) };
+int bad = 0;
+foreach (var (name, view) in views)
+    foreach (var (scene, minis) in new[] { ("busy", busy), ("idle", idle), ("full", full), ("empty", Array.Empty<Mini>()) })
+    {
+        uint[] px = art.Render(minis, view, 0, 5);
+        if (px.Any(p => p >> 24 is not (0 or 255))) { bad++; Console.WriteLine($"{name}/{scene}: partial alpha"); }
+        Png.Write(Path.Combine(dir, $"{name}-{scene}.png"), px, W, H, 2);
+        for (int i = 0; i < minis.Length; i++)
+        {
+            int area = 0;
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (art.HitTest(x, y) == i) area++;
+            if (area < 200) { bad++; Console.WriteLine($"{name}/{scene}: {minis[i].Agent} has only {area} clickable pixels"); }
+        }
+    }
+
+// Outside minis must be hidden by the wall, in every view.
+foreach (var (name, view) in views)
+{
+    var o = OfficeLayout.Outside(view);
+    art.Render([new Mini(Claude, o.X, o.Y, o.Facing, MiniPose.Stand)], view, 0, 0);
+    int seen = 0;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (art.HitTest(x, y) == 0) seen++;
+    if (seen > 0) { bad++; Console.WriteLine($"{name}: absent mini shows {seen} pixels"); }
+}
+
+// Walk-in, work, wait, done, idle and leave, at 8 frames a second.
+Directory.CreateDirectory(Path.Combine(dir, "anim"));
+var anim = views[0].View;
+var outside = OfficeLayout.Outside(anim);
+int frame = 0;
+void Emit(Mini m, double door)
+{
+    Mini[] all = [m with { Blink = frame % 27 == 0 }, Seat(Codex, MiniPose.Work, "thinking"), Idle(Grok, "idle") with { Blink = frame % 31 == 4 }];
+    Png.Write(Path.Combine(dir, "anim", $"{frame:000}.png"), art.Render(all, anim, door, frame), W, H, 2);
+    frame++;
+}
+void Walk(Spot from, Spot to)
+{
+    var path = OfficeLayout.Route(from, to);
+    for (int i = 1; i < path.Count; i++)
+    {
+        double dx = path[i].X - path[i - 1].X, dy = path[i].Y - path[i - 1].Y;
+        int n = Math.Max(1, (int)Math.Ceiling((Math.Abs(dx) + Math.Abs(dy)) / 5));
+        for (int k = 0; k < n; k++)
+        {
+            double x = path[i - 1].X + dx * k / n, y = path[i - 1].Y + dy * k / n;
+            double door = Math.Clamp((30 - Math.Abs(x)) / 12, 0, 1);
+            Emit(new Mini(Claude, x, y, OfficeLayout.Heading(dx, dy), MiniPose.Walk), door);
+        }
+    }
+}
+Walk(outside, OfficeLayout.Seat(Claude));
+for (int i = 0; i < 20; i++) Emit(Seat(Claude, MiniPose.Work, "editing files"), 0);
+for (int i = 0; i < 20; i++) Emit(Seat(Claude, MiniPose.Wait, "?") with { Talk = i > 10 }, 0);
+for (int i = 0; i < 10; i++) Emit(Seat(Claude, MiniPose.Done, "done"), 0);
+Walk(OfficeLayout.Seat(Claude), OfficeLayout.Idle(Claude));
+for (int i = 0; i < 12; i++) Emit(Idle(Claude, "agentdesk"), 0);
+Walk(OfficeLayout.Idle(Claude), outside);
+
+var clock = System.Diagnostics.Stopwatch.StartNew();
+for (int i = 0; i < 200; i++) art.Render(full, anim, 0, i);
+Console.WriteLine($"{frame} animation frames, {clock.Elapsed.TotalMilliseconds / 200:0.00} ms per render, {bad} problems");
+return bad == 0 ? 0 : 2;
+
+/// <summary>Just enough PNG for 8-bit, non-interlaced images.</summary>
+static class Png
+{
+    public static (uint[] Pixels, int Width, int Height) Read(string path)
+    {
+        byte[] f = File.ReadAllBytes(path);
+        int w = 0, h = 0, type = 0;
+        byte[] plte = [], trns = [];
+        var idat = new MemoryStream();
+        for (int p = 8; p + 8 <= f.Length;)
+        {
+            int n = BinaryPrimitives.ReadInt32BigEndian(f.AsSpan(p));
+            var data = f.AsSpan(p + 8, n);
+            switch (System.Text.Encoding.ASCII.GetString(f, p + 4, 4))
+            {
+                case "IHDR":
+                    w = BinaryPrimitives.ReadInt32BigEndian(data); h = BinaryPrimitives.ReadInt32BigEndian(data[4..]); type = data[9];
+                    if (data[8] != 8 || data[12] != 0) throw new NotSupportedException("Save the logo as an 8-bit, non-interlaced PNG.");
+                    break;
+                case "PLTE": plte = data.ToArray(); break;
+                case "tRNS": trns = data.ToArray(); break;
+                case "IDAT": idat.Write(data); break;
+            }
+            p += n + 12;
+        }
+        int bpp = type switch { 0 or 3 => 1, 4 => 2, 2 => 3, _ => 4 }, stride = w * bpp;
+        idat.Position = 0;
+        using var z = new ZLibStream(idat, CompressionMode.Decompress);
+        byte[] prev = new byte[stride], row = new byte[stride];
+        var px = new uint[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            int filter = z.ReadByte();
+            z.ReadExactly(row);
+            for (int i = 0; i < stride; i++)
+            {
+                int a = i >= bpp ? row[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0, pa = Math.Abs(b - c), pb = Math.Abs(a - c), pc = Math.Abs(a + b - 2 * c);
+                row[i] += (byte)(filter switch { 1 => a, 2 => b, 3 => (a + b) / 2, 4 => pa <= pb && pa <= pc ? a : pb <= pc ? b : c, _ => 0 });
+            }
+            for (int x = 0; x < w; x++)
+            {
+                int i = x * bpp, v = row[i];
+                px[y * w + x] = type switch
+                {
+                    3 => Pack(v < trns.Length ? trns[v] : 255, plte[v * 3], plte[v * 3 + 1], plte[v * 3 + 2]),
+                    0 => Pack(255, v, v, v),
+                    4 => Pack(row[i + 1], v, v, v),
+                    _ => Pack(type == 6 ? row[i + 3] : 255, v, row[i + 1], row[i + 2]),
+                };
+            }
+            (prev, row) = (row, prev);
+        }
+        return (px, w, h);
+        static uint Pack(int a, int r, int g, int b) => (uint)a << 24 | (uint)r << 16 | (uint)g << 8 | (uint)b;
+    }
+
+    public static void Write(string path, uint[] px, int w, int h, int scale)
+    {
+        using var raw = new MemoryStream();
+        using (var z = new ZLibStream(raw, CompressionLevel.Fastest, true))
+        {
+            var row = new byte[1 + w * scale * 4];
+            for (int y = 0; y < h * scale; y++)
+            {
+                for (int x = 0; x < w * scale; x++)
+                {
+                    uint c = px[y / scale * w + x / scale];
+                    (row[1 + x * 4], row[2 + x * 4], row[3 + x * 4], row[4 + x * 4]) = ((byte)(c >> 16), (byte)(c >> 8), (byte)c, (byte)(c >> 24));
+                }
+                z.Write(row);
+            }
+        }
+        using var f = File.Create(path);
+        f.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+        var head = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(head, w * scale);
+        BinaryPrimitives.WriteInt32BigEndian(head.AsSpan(4), h * scale);
+        head[8] = 8; head[9] = 6;
+        Chunk("IHDR", head); Chunk("IDAT", raw.ToArray()); Chunk("IEND", []);
+        void Chunk(string name, byte[] data)
+        {
+            byte[] body = [.. System.Text.Encoding.ASCII.GetBytes(name), .. data];
+            var n = new byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(n, data.Length); f.Write(n);
+            f.Write(body);
+            BinaryPrimitives.WriteUInt32BigEndian(n, Crc(body)); f.Write(n);
+        }
+    }
+
+    private static uint Crc(byte[] data)
+    {
+        uint c = uint.MaxValue;
+        foreach (byte b in data) { c ^= b; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1; }
+        return ~c;
+    }
+}
