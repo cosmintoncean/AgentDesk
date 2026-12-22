@@ -17,9 +17,18 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Publish self-contained app
-        run: dotnet publish OnScreenAgents.csproj --configuration Release --runtime win-x64 --self-contained true --output dist -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true
+        run: dotnet publish OnScreenAgents.csproj --configuration Release --runtime win-x64 --self-contained true --output dist/payload -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $compiler "/DAppVersion=$version" installer\AgentDesk.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" dist/AgentDesk.exe --title "$env:GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$env:GITHUB_REF_NAME" dist/payload/AgentDesk.exe dist/AgentDesk-Setup.exe --title "$env:GITHUB_REF_NAME" --generate-notes
         shell: pwsh

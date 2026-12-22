@@ -18,4 +18,6 @@ Installed copies check the public GitHub Releases feed every six hours and autom
 
 ## Build the installer package
 
+GitHub Actions also builds a conventional per-user `AgentDesk-Setup.exe` with Inno Setup when a version tag is pushed. The setup installs under `%LOCALAPPDATA%\Programs\AgentDesk`, creates a Start menu shortcut, offers an optional desktop shortcut, and can launch Agent Desk when setup finishes.
+
 Run `./build-installer.ps1` in PowerShell. This publishes a self-contained Windows x64 build and creates `dist/AgentDesk-Installer.zip`. Extract the ZIP and run `Install-AgentDesk.cmd`. The installer copies Agent Desk to `%LOCALAPPDATA%\Programs\AgentDesk` and adds Start menu and desktop shortcuts. It does not require administrator rights. To remove it, use the included uninstall shortcut or `Uninstall-AgentDesk.cmd` from the extracted package.
