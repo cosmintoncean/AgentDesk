@@ -23,6 +23,7 @@ public partial class App : System.Windows.Application
         tray.ContextMenuStrip.Items.Add("Show / hide companions", null, (_, _) => ToggleWindow());
         tray.ContextMenuStrip.Items.Add("Quit Agent Desk", null, (_, _) => Shutdown());
         tray.DoubleClick += (_, _) => ToggleWindow();
+        _ = AppUpdateService.RunAsync();
     }
 
     private void ToggleWindow()

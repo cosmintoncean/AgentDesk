@@ -8,5 +8,6 @@
     <Nullable>enable</Nullable>
     <AssemblyName>AgentDesk</AssemblyName>
     <RootNamespace>AgentDesk</RootNamespace>
+    <Version>1.0.0</Version>
   </PropertyGroup>
 </Project>
