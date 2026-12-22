@@ -29,7 +29,7 @@ public sealed class OfficeSim
     public double Door { get; private set; }
     public int Tick => (int)(time / TickLength);
 
-    /// <summary>Changes the corner view. The wall door is then at the other end of the layout, so routes are redone.</summary>
+    /// <summary>Changes the corner view. The wall door is then at the other end of the layout, so routes through it are redone.</summary>
     public void SetView(OfficeView view)
     {
         bool doorMoved = view.FlipY != View.FlipY;
@@ -37,8 +37,10 @@ public sealed class OfficeSim
         if (!doorMoved) return;
         foreach (var a in actors)
         {
-            if (a.X is < 0 or > OfficeLayout.SizeX) PutAt(a, OfficeLayout.Outside(view));
-            Send(a, a.Goal);
+            bool outside = a.X is < 0 or > OfficeLayout.SizeX;
+            if (outside) PutAt(a, OfficeLayout.Outside(view));
+            // Everyone else keeps their place, which turns with the furniture.
+            if (outside || a.Goal == Place.Outside) Send(a, a.Goal);
         }
     }
 

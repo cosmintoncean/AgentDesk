@@ -119,6 +119,9 @@ foreach (var view in new OfficeView[] { new(false, false), new(true, false), new
         Check(Main(a) is { Seated: true, Pose: MiniPose.Work, Badge: 2, Bubble: "editing files" }, $"{view}: {a} works");
     Check(sim.Minis().Count(m => m is { Extra: true, Pose: MiniPose.Stand, Bubble: null }) == 3, $"{view}: extras in the office");
     Check(sim.Door == 0, $"{view}: door closed again");
+    sim.SetView(view with { FlipY = !view.FlipY });
+    Check(sim.Minis().TrueForAll(m => m.Pose != MiniPose.Walk), $"{view}: nobody gets up when the office turns");
+    sim.SetView(view);
     sim.SetStatus(AgentKind.Claude, new(AgentState.Waiting));
     Check(Main(AgentKind.Claude) is { Pose: MiniPose.Wait, Bubble: "?" }, $"{view}: waits");
     sim.SetStatus(AgentKind.Claude, new(AgentState.Done));

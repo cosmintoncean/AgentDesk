@@ -25,7 +25,9 @@ public partial class MainWindow : Window
     private readonly OfficeArt art = LoadArt();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private List<Mini> minis = [];
-    private bool polling;
+    private bool polling, dragging;
+    private System.Windows.Point? pressedAt;
+    private AgentKind? pressedAgent;
 
     /// <summary>Raised once, with the agent's name, each time an agent starts to need the user.</summary>
     public event Action<string>? AgentWaiting;
@@ -94,17 +96,40 @@ public partial class MainWindow : Window
 
     private void OnPress(object sender, MouseButtonEventArgs e)
     {
-        // Look up the mini first: it may walk on while the button is down.
+        // Look up the mini now: it may walk on while the button is down.
         var at = e.GetPosition(Office);
         int index = art.HitTest((int)(at.X / 2), (int)(at.Y / 2));
-        AgentKind? agent = index >= 0 && index < minis.Count ? minis[index].Agent : null;
-        double left = Left, top = Top;
-        DragMove(); // Returns when the button is released.
-        if (Math.Abs(Left - left) + Math.Abs(Top - top) < 3)
-        {
-            if (agent is { } clicked) WindowFocus.Focus(clicked);
-            return;
-        }
+        pressedAgent = index >= 0 && index < minis.Count ? minis[index].Agent : null;
+        pressedAt = e.GetPosition(this);
+        dragging = false;
+        CaptureMouse();
+    }
+
+    // The window follows the mouse itself. DragMove would block in a system loop that a quick click can upset.
+    private void OnMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (pressedAt is not { } start) return;
+        var moved = e.GetPosition(this) - start;
+        dragging |= Math.Abs(moved.X) >= SystemParameters.MinimumHorizontalDragDistance
+            || Math.Abs(moved.Y) >= SystemParameters.MinimumVerticalDragDistance;
+        if (!dragging) return;
+        Left += moved.X;
+        Top += moved.Y;
+    }
+
+    private void OnRelease(object sender, MouseButtonEventArgs e)
+    {
+        bool click = pressedAt is not null && !dragging;
+        ReleaseMouseCapture();
+        if (click && pressedAgent is { } agent) WindowFocus.Focus(agent);
+    }
+
+    /// <summary>Ends a press however it ends, including when another window takes the mouse.</summary>
+    private void OnCaptureLost(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        pressedAt = null;
+        if (!dragging) return;
+        dragging = false;
         UpdateView();
         new OfficeSettings(Left, Top).Save();
     }
