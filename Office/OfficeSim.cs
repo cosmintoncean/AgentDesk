@@ -152,7 +152,7 @@ public sealed class OfficeSim(int? seed = null)
             Pastime.Board => View.FlipY || !AtDesk(AgentKind.Codex) ? OfficeLayout.Whiteboard(View) : null,
             _ => null,
         };
-        if (spot is { } go && (next is Pastime.Sofa or Pastime.SofaPhone || Free(a, go))) Begin(a, next, go);
+        if (spot is { } go && Free(a, go)) Begin(a, next, go);
         else Begin(a, next is Pastime.Stretch ? next : Pastime.Phone, a.Pastime is Pastime.Stand or Pastime.Phone or Pastime.Stretch ? a.Target : OfficeLayout.Idle(a.Agent));
 
         Pastime Pick(params Pastime[] choices) => choices[random.Next(choices.Length)];
@@ -164,16 +164,18 @@ public sealed class OfficeSim(int? seed = null)
         Head(a, at);
     }
 
-    private static bool Near(Spot a, Spot b, int gap = 24) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) < gap;
+    /// <summary>Two minis at these spots would cover each other on screen.</summary>
+    private static bool Near(Spot a, Spot b) =>
+        Math.Abs(a.X - a.Y - b.X + b.Y) < 13 && Math.Abs(a.X + a.Y - b.X - b.Y) / 2 < 20;
 
-    private bool Free(Actor self, Spot at, int gap = 24) => !actors.Exists(b => b != self && Near(b.Target, at, gap));
+    private bool Free(Actor self, Spot at) => !actors.Exists(b => b != self && Near(b.Target, at));
 
     private bool AtDesk(AgentKind agent) => actors.Exists(b => b.Agent == agent && b.Goal == Place.Seat);
 
     private Spot? FreeSofa(Actor self)
     {
         for (int seat = 0; seat < 2; seat++)
-            if (Free(self, OfficeLayout.Sofa(seat), 14)) return OfficeLayout.Sofa(seat);
+            if (Free(self, OfficeLayout.Sofa(seat))) return OfficeLayout.Sofa(seat);
         return null;
     }
 

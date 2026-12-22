@@ -117,7 +117,7 @@ foreach (var view in new OfficeView[] { new(false, false), new(true, false), new
     Run(12);
     foreach (var a in Enum.GetValues<AgentKind>())
         Check(Main(a) is { Seated: true, Pose: MiniPose.Work, Badge: 2, Bubble: "editing files" }, $"{view}: {a} works");
-    Check(sim.Minis().Count(m => m is { Extra: true, Pose: MiniPose.Stand, Bubble: null }) == 3, $"{view}: extras in the office");
+    Check(sim.Minis().Count(m => m is { Extra: true, Pose: MiniPose.Stand or MiniPose.Phone or MiniPose.Stretch, Bubble: null }) == 3, $"{view}: extras in the office");
     Check(sim.Door == 0, $"{view}: door closed again");
     sim.SetView(view with { FlipY = !view.FlipY });
     Check(sim.Minis().TrueForAll(m => m.Pose != MiniPose.Walk), $"{view}: nobody gets up when the office turns");
@@ -404,9 +404,12 @@ foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
 }
 
 // ---- Pastimes: an hour of idling and limits in every corner
+// More seeds: dotnet run --project tools/OfficeCheck -- 40
+int seeds = args.Length > 0 ? int.Parse(args[0]) : 3;
+foreach (int seed in Enumerable.Range(1, seeds))
 foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
 {
-    var sim = new OfficeSim(7);
+    var sim = new OfficeSim(seed);
     sim.SetView(view);
     (double X0, double Y0, double X1, double Y1, string Name)[] furniture = [(4, 90, 16, 136, "sofa"), (37, 102, 53, 124, "table"), (130, 121, 164, 135, "kitchen"),
         (22, 3, 66, 26, "desk 1"), (74, 3, 118, 26, "desk 2"), (126, 3, 170, 26, "desk 3")];
@@ -425,13 +428,13 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
             talked |= m.Talk && m.Pose == MiniPose.Stand;
             napBubble |= m is { Couch: true, Pose: MiniPose.Sleep, Bubble: not null };
             foreach (var f in furniture) if (!m.Seated && m.X > f.X0 && m.X < f.X1 && m.Y > f.Y0 && m.Y < f.Y1) clash.Add($"{m.Agent} in {f.Name}");
-            foreach (var n in all) if (n != m && m.Pose != MiniPose.Walk && n.Pose != MiniPose.Walk && Math.Abs(n.X - m.X) + Math.Abs(n.Y - m.Y) < (m.Couch && n.Couch ? 14 : 19)) clash.Add($"{m.Agent} on {n.Agent} {m.Pose} {n.Pose}");
+            foreach (var n in all) if (n != m && m.Pose != MiniPose.Walk && n.Pose != MiniPose.Walk && Math.Abs(n.X - n.Y - m.X + m.Y) < 12 && Math.Abs(n.X + n.Y - m.X - m.Y) / 2 < 18) clash.Add($"{m.Agent} on {n.Agent} {m.Pose} {n.Pose}");
         }
         if (i % 500 == 0) art.Render(all, view, sim.Door, sim.Tick);
     }
-    Check(clash.Count == 0, $"{view}: {string.Join(", ", clash)}");
+    Check(clash.Count == 0, $"{view} seed {seed}: {string.Join(", ", clash)}");
     foreach (var want in new[] { (MiniPose.Stand, false), (MiniPose.Phone, false), (MiniPose.Phone, true), (MiniPose.Sit, true), (MiniPose.Coffee, false), (MiniPose.Stretch, false), (MiniPose.Gaze, false), (MiniPose.Sleep, true), (MiniPose.Game, true) })
-        Check(seen.Contains(want), $"{view}: never saw {want}");
+        Check(seen.Contains(want), $"{view} seed {seed}: never saw {want}");
     Check(talked && !napBubble, $"{view}: chats, and sleeps without a bubble");
     sim.SetStatus(AgentKind.Claude, new(AgentState.Busy, "thinking"));
     sim.Advance(.1);

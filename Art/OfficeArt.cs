@@ -75,9 +75,9 @@ public static class OfficeLayout
 
     /// <summary>In front of a window. The windows stay on the back wall when the furniture turns.</summary>
     public static Spot Window(OfficeView view, bool second) =>
-        view.FlipY ? new(second ? 84 : 118, 128, Facing.PlusY) : new(second ? 122 : 70, 32, Facing.MinusY);
+        view.FlipY ? new(second ? 96 : 118, second ? 132 : 128, Facing.PlusY) : new(second ? 122 : 70, 32, Facing.MinusY);
 
-    public static Spot Whiteboard(OfficeView view) => view.FlipY ? new(166, 102, Facing.PlusX) : new(14, 38, Facing.MinusX);
+    public static Spot Whiteboard(OfficeView view) => view.FlipY ? new(170, 92, Facing.PlusX) : new(14, 38, Facing.MinusX);
 
     /// <summary>Two spots for a chat, facing each other on screen.</summary>
     public static Spot Chat(OfficeView view, bool second) =>

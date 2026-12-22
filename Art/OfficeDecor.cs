@@ -107,7 +107,7 @@ public sealed partial class OfficeArt
     {
         if (ambience.Season == Season.Winter) Tree(170, 128);
         else Plant(172, 130, .8);
-        if (ambience.Season == Season.Halloween) { Pumpkin(172, 112, 6); Pumpkin(163, 113, 4); }
+        if (ambience.Season == Season.Halloween) { Pumpkin(174, 34, 6); Pumpkin(174, 44, 4); }
     }
 
     private void Tree(int x, int y)
