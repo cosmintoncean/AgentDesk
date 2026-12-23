@@ -27,7 +27,7 @@ internal sealed class CloudWindow : Window
         note.Margin = new(0, 9, 0, 0);
         var panel = new StackPanel { Width = 470, Margin = new(18) };
         panel.Children.Add(Cards.Text("Show Claude at its desk while it works in the cloud, not on this PC."));
-        var steps = Cards.Text("1. Copy the setup script, then turn this on.\n2. On claude.ai/code, edit your cloud environment. Allow the domain ntfy.sh and paste the script as the setup script.\n3. Sessions you start from then on report to the office.\n\nIs your environment set up already? Then paste its address here.");
+        var steps = Cards.Text("1. Copy the setup script, then turn this on.\n2. On claude.ai/code, edit your cloud environment. Allow the domain of the address below and paste the script as the setup script.\n3. Sessions you start from then on report to the office.\n\nIs your environment set up already? Then paste its address here.");
         steps.Margin = new(0, 9, 0, 0);
         panel.Children.Add(steps);
         panel.Children.Add(address);
@@ -39,22 +39,27 @@ internal sealed class CloudWindow : Window
             Cards.Button("Copy setup script", Cards.Paper, () =>
             {
                 if (Address() is not { } text) return;
-                try { System.Windows.Clipboard.SetText(CloudSessions.SetupScript(text)); note.Text = "Copied."; }
+                try { System.Windows.Clipboard.SetText(CloudSessions.SetupScript(text)); (note.Text, note.Foreground) = ("Setup script copied.", Cards.Good); }
                 catch (System.Runtime.InteropServices.ExternalException) { note.Text = "The clipboard is in use. Try again."; }
             }),
-            Cards.Button("Turn on", Cards.Good, () =>
+            Cards.Button("Turn on", Cards.Good, async () =>
             {
                 if (Address() is not { } text) return;
-                Set(text, "Cloud sessions are on.");
+                Cards.Lock(this, true);
+                (note.Text, note.Foreground) = ("Connecting…", Cards.Ink);
+                string? problem = await CloudSessions.Test(text);
+                Cards.Lock(this, false);
+                if (problem is null) Set(text, "Connected. Cloud sessions are on.");
+                else Cards.Finish(this, note, problem, false);
             }),
-            Cards.Button("Turn off", Cards.Paper, () => Set(null, "Cloud sessions are off. The setup script stays in your environment until you remove it."))));
+            Cards.Button("Turn off", Cards.Paper, () => Set(null, "Cloud sessions are off."))));
         Content = panel;
 
         string? Address()
         {
             string text = address.Text.Trim();
             if (CloudSessions.IsValid(text)) return text;
-            note.Text = BadAddress;
+            Cards.Finish(this, note, BadAddress, false);
             return null;
         }
         void Set(string? to, string text)
@@ -62,7 +67,7 @@ internal sealed class CloudWindow : Window
             settings.CloudAddress = to;
             settings.Save();
             cloud.Follow(to);
-            note.Text = text;
+            Cards.Finish(this, note, text, true);
         }
     }
 }

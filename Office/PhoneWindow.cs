@@ -41,16 +41,16 @@ internal sealed class PhoneWindow : Window
             Cards.Button("Turn on", Cards.Good, () =>
             {
                 string text = address.Text.Trim();
-                if (!PhoneAlerts.IsValid(text)) { note.Text = "The address must start with https:// and end with a topic name."; return; }
+                if (!PhoneAlerts.IsValid(text)) { Cards.Finish(this, note, "The address must start with https:// and end with a topic name.", false); return; }
                 settings.PhoneAddress = text;
                 settings.Save();
-                note.Text = "Phone alerts are on.";
+                Cards.Finish(this, note, "Phone alerts are on.", true);
             }),
             Cards.Button("Turn off", Cards.Paper, () =>
             {
                 settings.PhoneAddress = null;
                 settings.Save();
-                note.Text = "Phone alerts are off.";
+                Cards.Finish(this, note, "Phone alerts are off.", true);
             })));
         Content = panel;
     }

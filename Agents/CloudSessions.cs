@@ -40,6 +40,21 @@ public sealed partial class CloudSessions(HookBoard board) : IDisposable
         _ = Run(address, stop.Token);
     }
 
+    /// <summary>Asks the server once whether it knows the address.</summary>
+    /// <returns>null on success, otherwise a sentence for the user.</returns>
+    public static async Task<string?> Test(string address)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var reply = await Client.GetAsync($"{address}/json?since=1m", HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            return reply.IsSuccessStatusCode ? null
+                : reply.StatusCode == System.Net.HttpStatusCode.NotFound ? "The server does not know this address. Check that you copied all of it."
+                : $"The server answered {(int)reply.StatusCode}. Try again later.";
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { return "The server could not be reached. Check the address and your connection."; }
+    }
+
     public void Dispose() => Follow(null);
 
     private async Task Run(string address, CancellationToken token)
