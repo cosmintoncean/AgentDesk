@@ -288,8 +288,8 @@ public partial class MainWindow : Window
         Toggle("Remind me when an agent is stuck", settings.Reminders, on => settings.Reminders = on);
         Toggle("Watch GitHub CI", settings.WatchCi, on => settings.WatchCi = on);
         Toggle("Seasonal decorations", settings.Decorations, on => settings.Decorations = on);
-        Add("Claude cloud sessions…", () => new CloudWindow(settings, cloud).Show());
-        Add("Phone alerts…", () => new PhoneWindow(settings).Show());
+        Add("Claude cloud sessions…", () => new CloudWindow(settings, cloud).Show()).IsChecked = settings.CloudAddress is not null;
+        Add("Phone alerts…", () => new PhoneWindow(settings).Show()).IsChecked = settings.PhoneAddress is not null;
         menu.Items.Add(new Separator());
         Add($"Check for updates (version {AppUpdateService.CurrentText})", async () => Tell(await AppUpdateService.CheckNowAsync()));
         Add("Hide office", Hide);

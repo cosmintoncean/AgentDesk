@@ -119,16 +119,54 @@ internal static class Cards
 
     // ---- Buttons ------------------------------------------------------------------------------------------
 
+    // The Windows look turns a button pale blue under the mouse, which hides light text.
+    private static readonly ControlTemplate Flat = FlatTemplate();
+
+    private static ControlTemplate FlatTemplate()
+    {
+        var box = new FrameworkElementFactory(typeof(Border), "box");
+        box.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(System.Windows.Controls.Control.BackgroundProperty));
+        box.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(System.Windows.Controls.Control.BorderBrushProperty));
+        box.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(System.Windows.Controls.Control.BorderThicknessProperty));
+        var label = new FrameworkElementFactory(typeof(ContentPresenter));
+        label.SetValue(FrameworkElement.MarginProperty, new TemplateBindingExtension(System.Windows.Controls.Control.PaddingProperty));
+        box.AppendChild(label);
+        var template = new ControlTemplate(typeof(System.Windows.Controls.Button)) { VisualTree = box };
+        Add(UIElement.IsMouseOverProperty, 0.85);
+        Add(System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, 0.6);
+        return template;
+
+        void Add(DependencyProperty when, double opacity)
+        {
+            var trigger = new Trigger { Property = when, Value = true };
+            trigger.Setters.Add(new Setter(UIElement.OpacityProperty, opacity, "box"));
+            template.Triggers.Add(trigger);
+        }
+    }
+
     public static System.Windows.Controls.Button Button(string text, Brush color, Action click)
     {
         var button = new System.Windows.Controls.Button
         {
             Content = text, Padding = new(14, 5, 14, 6), Margin = new(0, 0, 8, 0), FontSize = 13, FontFamily = new FontFamily("Segoe UI"),
             Foreground = color == Paper ? Ink : Solid(0xFF16142A), Background = color, BorderBrush = color == Paper ? Line : color, BorderThickness = new(2),
-            Cursor = System.Windows.Input.Cursors.Hand, Focusable = false,
+            Cursor = System.Windows.Input.Cursors.Hand, Focusable = false, FontWeight = FontWeights.SemiBold, Template = Flat,
         };
         button.Click += (_, _) => click();
         return button;
+    }
+
+    /// <summary>Ignores clicks without greying the window out.</summary>
+    public static void Lock(Window window, bool on) => ((UIElement)window.Content).IsHitTestVisible = !on;
+
+    /// <summary>Shows a result in colour. After a success the window closes by itself, once there was time to read it.</summary>
+    public static async void Finish(Window window, TextBlock note, string text, bool good)
+    {
+        (note.Text, note.Foreground, note.FontWeight) = (text, good ? Good : Bad, FontWeights.SemiBold);
+        if (!good) return;
+        Lock(window, true);
+        await Task.Delay(1300);
+        window.Close();
     }
 
     public static StackPanel Buttons(params UIElement[] buttons)
