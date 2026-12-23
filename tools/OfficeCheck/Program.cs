@@ -419,7 +419,7 @@ foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
     Check(Seen(201) == AgentState.Busy && Seen(200 + 31 * 60) == AgentState.Absent, "cloud: a session that vanished is dropped");
     feed.Take(Sent("StopFailure", 4000, new { x = "rate_limit", r = "hit your limit resets 6pm (UTC)" }), t.AddSeconds(4000));
     Check(One(4001) is { Phase: SessionPhase.Limited, Limit: { Known: true, Until: { Hour: 18, Minute: 0 } } }, "cloud: limit in the cloud's time zone");
-    Check(!CloudSessions.IsValid("https://ntfy.sh/a'b$(x)long") && !CloudSessions.IsValid("https://ntfy.sh/longenough1\n") && CloudSessions.IsValid(CloudSessions.NewAddress()), "cloud: address is safe in a script");
+    Check(!CloudSessions.IsValid("https://ntfy.sh/a'b$(x)long") && !CloudSessions.IsValid("https://ntfy.sh/longenough1\n") && CloudSessions.IsValid(CloudSessions.NewAddress()) && CloudSessions.IsValid("https://site.dev/agentdesk/0123456789abcdef"), "cloud: address is safe in a script");
     var script = CloudSessions.SetupScript(CloudSessions.NewAddress()).Split('\n');
     Check(script.Length <= 100 && script.All(l => l.Length <= 200), $"cloud: script fits ({script.Length} lines)");
 }

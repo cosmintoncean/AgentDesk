@@ -14,7 +14,9 @@ namespace AgentDesk.Agents;
 public sealed partial class CloudSessions(HookBoard board) : IDisposable
 {
     private static readonly HttpClient Client = new() { Timeout = Timeout.InfiniteTimeSpan };
-    // The server sends a sign of life every 45 seconds.
+    // A server without a stream is asked again: often while a session is active, otherwise seldom, as each question can cost its owner.
+    private static readonly TimeSpan Active = TimeSpan.FromMinutes(10), AskOften = TimeSpan.FromSeconds(8), AskSeldom = TimeSpan.FromSeconds(30);
+    // ntfy sends a sign of life every 45 seconds.
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(110);
     private static readonly HashSet<string> Events = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Notification", "Stop", "StopFailure", "SessionEnd"];
 
@@ -43,9 +45,11 @@ public sealed partial class CloudSessions(HookBoard board) : IDisposable
     private async Task Run(string address, CancellationToken token)
     {
         string since = "2h";
-        int wait = 5;
+        var news = DateTime.MinValue;
+        var retry = AskOften;
         while (!token.IsCancellationRequested)
         {
+            TimeSpan pause;
             try
             {
                 using var alive = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -56,16 +60,21 @@ public sealed partial class CloudSessions(HookBoard board) : IDisposable
                 while (await reader.ReadLineAsync(alive.Token).ConfigureAwait(false) is { } line)
                 {
                     alive.CancelAfter(Silence);
-                    wait = 5;
                     if (Take(line, DateTime.UtcNow) is not { } id) continue;
                     since = id;
+                    news = DateTime.UtcNow;
                     Changed?.Invoke();
                 }
+                pause = DateTime.UtcNow - news < Active ? AskOften : AskSeldom;
+                retry = AskOften;
             }
-            catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException) { /* Try again below. */ }
-            try { await Task.Delay(TimeSpan.FromSeconds(wait), token).ConfigureAwait(false); }
+            catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException)
+            {
+                pause = retry;
+                retry = TimeSpan.FromSeconds(Math.Min(retry.TotalSeconds * 2, 120));
+            }
+            try { await Task.Delay(pause, token).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            wait = Math.Min(wait * 2, 120);
         }
     }
 
@@ -110,7 +119,7 @@ public sealed partial class CloudSessions(HookBoard board) : IDisposable
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{1,40}\z")]
     private static partial Regex Plain();
 
-    [GeneratedRegex(@"\Ahttps?://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9_-]{8,64}\z")]
+    [GeneratedRegex(@"\Ahttps?://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9_-]{1,40})*/[A-Za-z0-9_-]{8,64}\z")]
     private static partial Regex ValidAddress();
 
     /// <summary>
@@ -179,8 +188,11 @@ public sealed partial class CloudSessions(HookBoard board) : IDisposable
                 out.update(x=str(e.get("error")), r=plan + (when.group(0) if when else ""))
             waits = call if asks else "note" if name == "Notification" else None
             json.dump({"t": now, "w": waits}, open(memory, "w"))
-            subprocess.run(["curl", "-s", "-m", "4", "-o", "/dev/null", "-H", "Priority: min", "-H", "Firebase: no",
-                            "--data-binary", json.dumps(out), URL])
+            sent = subprocess.run(["curl", "-sf", "-m", "4", "-o", "/dev/null", "-H", "Priority: min", "-H", "Firebase: no",
+                                   "--data-binary", json.dumps(out), URL])
+            if sent.returncode:
+                # Lets the next tool call report again after half a minute.
+                json.dump({"t": now - 210, "w": waits}, open(memory, "w"))
 
         if sys.argv[1:] == ["install"]:
             install()

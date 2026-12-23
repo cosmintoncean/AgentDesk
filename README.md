@@ -36,7 +36,7 @@ Sessions on claude.ai/code run in the cloud, where Agent Desk cannot see them. *
 
 Reports hold an event name, the kind of tool, and when a usage limit resets. They never hold text, code, or project names. Anyone who knows the address can read them. The current tool is only reported every four minutes, to send few messages.
 
-**The free ntfy server is not dependable for this.** It takes 250 messages a day from each internet address, and cloud sessions share theirs with other people. Once those are used up, reports are lost until the next day, and a mini can stay at its desk for up to 30 minutes after its session has stopped. An ntfy server of your own avoids this. Put its address in the window before you copy the script.
+**The free ntfy server is not dependable for this.** It takes 250 messages a day from each internet address, and cloud sessions share theirs with other people. Once those are used up, reports are lost until the next day, and a mini can stay at its desk for up to 30 minutes after its session has stopped. A relay of your own avoids this: an ntfy server, or any address that takes a `POST` and returns the reports after an id as JSON lines from `/json?since=<id>`. The office asks such a relay every 8 seconds while a session is active and every 30 seconds otherwise. Put its address in the window before you copy the script.
 
 ## Alerts
 
