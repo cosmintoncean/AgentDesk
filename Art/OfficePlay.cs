@@ -47,6 +47,16 @@ public sealed partial class OfficeArt
                 if (clap) Fill(Mid + 10, body - 8, 3, 3, shade);
                 Fill(clap ? Mid + 12 : Mid + 9, clap ? body - 11 : body - 9, 2, 4, skin);
                 break;
+            case MiniPose.Treat:
+            case MiniPose.Throw when m.Beat < 5:
+                Down(Mid - 7, cloth);
+                Up(Mid + 7, shade);
+                break;
+            case MiniPose.Throw:
+                Down(Mid - 7, cloth);
+                Fill(Mid + 5, body + 1, 5, 3, shade);
+                Fill(Mid + 10, body, 3, 3, skin);
+                break;
             case MiniPose.Pet:
                 Down(Mid - 7, cloth);
                 Fill(Mid + 5, body + 2, 4, 3, shade);
@@ -124,6 +134,11 @@ public sealed partial class OfficeArt
                         Put(px + 21 + i % 2 + fall / 4, py + 5 + fall, 0xFF6FB7FF, 30);
                         Put(px + 21 + i % 2 + fall / 4, py + 6 + fall, 0xFFA9D8FF, 30);
                     }
+                break;
+            case MiniPose.Treat:
+                // A biscuit in the shape of a bone, held up high.
+                for (int y = -1; y <= 3; y++) for (int x = -1; x <= 5; x++) if (!(x is -1 or 5 && y is -1 or 3)) Put(5 + x, y - 13, Ink, 28);
+                for (int x = 0; x < 5; x++) { Put(5 + x, -12, 0xFFE8B06A, 30); if (x != 2) { Put(5 + x, -13, 0xFFFFD08A, 30); Put(5 + x, -11, 0xFFC98B45, 30); } }
                 break;
             case MiniPose.Duel: if (m.Hand is { } hand) Sign(cx, chest - 30, near + 90, hand); break;
             case MiniPose.Ball when m.Lead:

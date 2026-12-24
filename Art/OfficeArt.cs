@@ -13,7 +13,7 @@ public enum AgentKind { Codex, Claude, Grok }
 /// Stand, Phone, Coffee and Stretch turn to the viewer by themselves. Game, Phone and Sleep also work at the desk, and
 /// Sit, Phone, Sleep and Guitar on the sofa. Duel, Ball and HighFive need a partner at the other chat spot.
 /// </summary>
-public enum MiniPose { Stand, Walk, Work, Wait, Done, Game, Phone, Sleep, Sit, Coffee, Stretch, Gaze, Dance, Juggle, Guitar, Water, Pet, Duel, Ball, HighFive }
+public enum MiniPose { Stand, Walk, Work, Wait, Done, Game, Phone, Sleep, Sit, Coffee, Stretch, Gaze, Dance, Juggle, Guitar, Water, Pet, Treat, Throw, Duel, Ball, HighFive }
 
 /// <summary>Short reaction to a test or CI result.</summary>
 public enum Mood { None, Cheer, Slump }
@@ -599,13 +599,13 @@ public sealed partial class OfficeArt
         Facing f = Turn(m.Facing);
         // Standing minis face the camera from every corner, and so does one who turns round with a phone.
         bool toViewer = m.Pose is MiniPose.Stand or MiniPose.Phone or MiniPose.Coffee or MiniPose.Stretch
-            or MiniPose.Dance or MiniPose.Juggle or MiniPose.Pet or MiniPose.Duel or MiniPose.Ball or MiniPose.HighFive;
+            or MiniPose.Dance or MiniPose.Juggle or MiniPose.Pet or MiniPose.Treat or MiniPose.Throw or MiniPose.Duel or MiniPose.Ball or MiniPose.HighFive;
         if (toViewer && !m.Couch && f is (Facing.MinusX or Facing.MinusY)) f = (Facing)(((int)f + 2) % 4);
         bool towards = f is Facing.PlusX or Facing.PlusY;
         // Sprites are drawn looking to the viewer's right, then mirrored. Logos go on last, unmirrored.
         bool mirror = f is Facing.PlusY or Facing.MinusX;
         bool waiting = m.Pose == MiniPose.Wait, typing = m.Pose is MiniPose.Work or MiniPose.Game, stretch = m.Pose == MiniPose.Stretch, sits = m.Seated || m.Couch, asleep = m.Pose == MiniPose.Sleep;
-        bool dance = m.Pose == MiniPose.Dance, kneel = m.Pose == MiniPose.Pet, lively = dance || kneel || m.Pose is MiniPose.Juggle or MiniPose.Duel or MiniPose.Ball or MiniPose.HighFive or MiniPose.Water;
+        bool dance = m.Pose == MiniPose.Dance, kneel = m.Pose == MiniPose.Pet, lively = dance || kneel || m.Pose is MiniPose.Juggle or MiniPose.Treat or MiniPose.Throw or MiniPose.Duel or MiniPose.Ball or MiniPose.HighFive or MiniPose.Water;
         int step = m.Pose == MiniPose.Walk ? tick & 3 : dance ? (tick / 3 & 1) * 2 + 1 : 0;
         int bob = m.Pose == MiniPose.Walk ? step & 1 : dance ? (tick % 3 == 0 ? 0 : 1) : m.Pose == MiniPose.Done || m.Mood == Mood.Cheer ? (tick / 2) & 1 : 0;
         uint shade = Shade(p.Hoodie, .8), deep = Shade(p.Hoodie, .66), light = Shade(p.Hoodie, 1.12);
@@ -681,7 +681,7 @@ public sealed partial class OfficeArt
         {
             uint mouth = 0xFF8C3B45;
             if (m.Talk && m.Pose is MiniPose.Work or MiniPose.Wait or MiniPose.Stand) Fill(Mid + 1, top + 9 + (tick / 2 & 1), 2, 2 - (tick / 2 & 1), mouth);
-            else if (m.Pose is MiniPose.Done or MiniPose.HighFive or MiniPose.Dance or MiniPose.Pet) { Dot(Mid, top + 9, mouth); Dot(Mid + 3, top + 9, mouth); Fill(Mid + 1, top + 10, 2, 1, mouth); }
+            else if (m.Pose is MiniPose.Done or MiniPose.HighFive or MiniPose.Dance or MiniPose.Pet or MiniPose.Treat or MiniPose.Throw) { Dot(Mid, top + 9, mouth); Dot(Mid + 3, top + 9, mouth); Fill(Mid + 1, top + 10, 2, 1, mouth); }
             else Fill(Mid + 1, top + 10, 2, 1, Shade(p.Skin, .62));
         }
 
