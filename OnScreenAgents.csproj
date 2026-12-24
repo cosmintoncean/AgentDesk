@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>AgentDesk</AssemblyName>
     <RootNamespace>AgentDesk</RootNamespace>
-    <Version>1.3.1</Version>
+    <Version>1.4.0</Version>
     <ApplicationIcon>Assets\AgentDesk.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

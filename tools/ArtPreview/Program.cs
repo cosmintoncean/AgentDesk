@@ -72,6 +72,38 @@ foreach (var (name, view) in views)
         Png.Write(Path.Combine(dir, $"{name}-{scene}.png"), px, W, H, 2);
     }
 
+// Play, and the cat.
+Mini Pair(AgentKind a, OfficeView view, bool second, MiniPose pose, int beat, int? hand = null)
+{
+    var s = OfficeLayout.Chat(view, second);
+    return new(a, s.X, s.Y, s.Facing, pose) { Beat = beat, Lead = !second, Hand = hand, Bubble = pose == MiniPose.Duel ? null : "idle" };
+}
+Cat On(double x, double y, double z, Facing f, CatPose pose, bool happy = false) => new(x, y, z, f, pose) { Happy = happy };
+foreach (var (name, view) in views)
+{
+    var kneel = view.FlipY ? Facing.PlusY : Facing.PlusX;
+    foreach (var (scene, minis, cat) in new (string, Mini[], Cat)[]
+    {
+        ("play1", [Pair(Codex, view, false, MiniPose.Duel, 14, 0), Pair(Claude, view, true, MiniPose.Duel, 14, 2), Idle(Grok, "idle") with { Pose = MiniPose.Dance }], On(95, 19, 13.5, Facing.PlusY, CatPose.Sit)),
+        ("play2", [Pair(Codex, view, false, MiniPose.Ball, 4), Pair(Claude, view, true, MiniPose.Ball, 4), Idle(Grok, "idle") with { Pose = MiniPose.Juggle }], On(45, 109, 9, Facing.PlusX, CatPose.Sleep)),
+        ("play3", [Pair(Codex, view, false, MiniPose.HighFive, 5), Pair(Claude, view, true, MiniPose.HighFive, 5), new(Grok, 112, 92, kneel, MiniPose.Pet)], On(120, 84, 0, Facing.PlusX, CatPose.Sit, true)),
+        ("play4", [Rest(Codex, OfficeLayout.Sofa(0), MiniPose.Guitar, true), Rest(Claude, OfficeLayout.Plant, MiniPose.Water), Pair(Grok, view, true, MiniPose.Duel, 14, 1)], On(110, 70, 0, Facing.PlusX, CatPose.Walk)),
+    })
+    {
+        uint[] px = art.Render(minis, view, 0, 17, new Ambience(14, Season.None), rows, cat);
+        if (px.Any(p => p >> 24 is not (0 or 255))) { bad++; Console.WriteLine($"{name}/{scene}: partial alpha"); }
+        int[] area = new int[4];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                if (art.HitsCat(x, y)) area[3]++;
+                else if (art.HitTest(x, y) is >= 0 and var i) area[i]++;
+        for (int i = 0; i < 3; i++) if (area[i] < 200) { bad++; Console.WriteLine($"{name}/{scene}: {minis[i].Agent} has only {area[i]} clickable pixels"); }
+        // The desks turn their screens to the viewer in two views only; the cat avoids them in the others.
+        if (area[3] < 60 && !(view.FlipY && scene == "play1")) { bad++; Console.WriteLine($"{name}/{scene}: the cat has only {area[3]} clickable pixels"); }
+        Png.Write(Path.Combine(dir, $"{name}-{scene}.png"), px, W, H, 2);
+    }
+}
+
 // Outside minis must be hidden by the wall, in every view.
 foreach (var (name, view) in views)
 {
