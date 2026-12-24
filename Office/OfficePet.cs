@@ -3,7 +3,7 @@ using AgentDesk.Art;
 namespace AgentDesk.Office;
 
 /// <summary>Moves the office cat or dog. Only the cat climbs onto the coffee table and desks nobody sits at.</summary>
-public sealed class OfficePet(AnimalKind kind, Random random)
+public sealed partial class OfficePet(AnimalKind kind, Random random)
 {
     private const double LeapTime = 0.45, SeatTop = 13.5;
 
@@ -19,7 +19,7 @@ public sealed class OfficePet(AnimalKind kind, Random random)
             new Place(new(x - 1, 48, Facing.MinusY), new(x - 1, 19, i == 1 ? Facing.PlusY : Facing.PlusX), SeatTop, (AgentKind)i)),
     ];
 
-    private static readonly Place[] DogPlaces = [.. Places.Take(4), new(new(18, 70, Facing.PlusX)), new(new(132, 70, Facing.PlusX))];
+    private static readonly Place[] DogPlaces = [.. Places.Take(4), new(new(26, 58, Facing.PlusY)), new(new(132, 70, Facing.PlusX))];
 
     private Place[] Mine => kind == AnimalKind.Dog ? DogPlaces : Places;
     private double Speed => kind == AnimalKind.Dog ? 34 : 26;
@@ -34,7 +34,7 @@ public sealed class OfficePet(AnimalKind kind, Random random)
     private Facing facing = Places[2].Floor.Facing;
     private bool asleep;
 
-    private bool Settled => next is null && leap is null && path.Count == 0;
+    private bool Settled => Free && next is null && leap is null && path.Count == 0;
 
     /// <summary>Where a mini kneels to stroke the animal, or null while it is walking or out of reach.</summary>
     public Spot? Beside(OfficeView view) => Settled && at.Up is null && at.Floor.Y != OfficeLayout.AisleY
@@ -63,12 +63,14 @@ public sealed class OfficePet(AnimalKind kind, Random random)
             else path = OfficeLayout.Route(new(x, y, facing), next.Floor).Skip(1).ToList();
             return;
         }
+        if (toss is { } t2) { PlayFetch(t2, seconds); return; }
+        if (leashed) { Follow(seconds); return; }
         // Back to work: the cat gives up the desk at once, and turns round on the way there.
         bool shooed = (next ?? at).Desk is { } desk && taken(desk);
         if (path.Count > 0)
         {
             if (shooed) { Leave(Pick()); return; }
-            Walk(seconds * Speed);
+            Walk(seconds * (greeting ? RunSpeed : Speed));
             if (path.Count > 0) return;
         }
         if (next is not null)
@@ -79,6 +81,7 @@ public sealed class OfficePet(AnimalKind kind, Random random)
             return;
         }
         if (shooed || time >= until) Leave(Pick());
+        else Amuse();
 
         // The screens are turned to the wall when the furniture is, and would hide the cat.
         Place Pick()
@@ -99,7 +102,9 @@ public sealed class OfficePet(AnimalKind kind, Random random)
     private void Settle()
     {
         facing = (at.Up is { } up && z > 0 ? up : at.Floor).Facing;
-        asleep = random.Next(5) < 2;
+        asleep = !greeting && random.Next(5) < 2;
+        (act, actUntil) = greeting ? (AnimalPose.Bark, time + 2.4) : (AnimalPose.Sit, time + 2 + random.Next(5));
+        greeting = false;
         until = time + (asleep ? 60 + random.Next(80) : 14 + random.Next(24));
     }
 
@@ -123,8 +128,14 @@ public sealed class OfficePet(AnimalKind kind, Random random)
         }
     }
 
-    public Animal Look() => new(kind, x, y, z, facing, leap is not null ? AnimalPose.Leap : path.Count > 0 ? AnimalPose.Walk : asleep ? AnimalPose.Sleep : AnimalPose.Sit)
+    /// <param name="music">Whether somebody plays the guitar, which makes the dog howl.</param>
+    public Animal Look(bool music = false) => new(kind, x, y, z, facing, leap is not null ? AnimalPose.Leap : leashed ? trotting ? AnimalPose.Walk : AnimalPose.Sit : path.Count > 0 ? AnimalPose.Walk
+        : asleep ? AnimalPose.Sleep : kind == AnimalKind.Cat ? AnimalPose.Sit
+        : music && Free && act is not (AnimalPose.Beg or AnimalPose.Roll) && time % 7 < 4 ? AnimalPose.Howl : act)
     {
         Happy = time < happyUntil,
+        Carries = carries,
+        Ball = Ball(out double height) is { } b ? (b.X, b.Y, height) : null,
+        Leash = leashed ? (holder.X, holder.Y) : null,
     };
 }

@@ -485,15 +485,22 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
     var clash = new HashSet<string>();
     var cats = new HashSet<(AnimalPose, bool)>();
     (Animal Cat, bool Any) lastCat = (sim.Animal!, false);
-    bool talked = false, napBubble = false, stroked = false;
+    bool talked = false, napBubble = false, stroked = false, carried = false, walked = false;
     for (int i = 0; i < 36000; i++)
     {
-        sim.Advance(.1);
         if (i == 24000) sim.SetStatus(AgentKind.Claude, new(AgentState.Limited));
+        sim.Advance(.1);
         var all = sim.Minis();
         var cat = sim.Animal!;
         cats.Add((cat.Pose, cat.Z > 0));
         stroked |= cat.Happy;
+        carried |= cat.Carries;
+        if (cat.Leash is { } leash)
+        {
+            walked = true;
+            if (Math.Abs(leash.X - cat.X) + Math.Abs(leash.Y - cat.Y) > 38) clash.Add("the leash is too long");
+            if (!all.Exists(m => Math.Abs(m.X - leash.X) + Math.Abs(m.Y - leash.Y) < 6)) clash.Add("nobody holds the leash");
+        }
         if (lastCat.Any && Math.Abs(cat.X - lastCat.Cat.X) + Math.Abs(cat.Y - lastCat.Cat.Y) > 9) clash.Add("the animal jumped too far");
         lastCat = (cat, true);
         if (cat.Z == 0) foreach (var f in furniture) if (cat.X > f.X0 && cat.X < f.X1 && cat.Y > f.Y0 && cat.Y < f.Y1) clash.Add($"cat in {f.Name}");
@@ -514,6 +521,9 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
     foreach (var want in new[] { (MiniPose.Stand, false), (MiniPose.Phone, false), (MiniPose.Phone, true), (MiniPose.Sit, true), (MiniPose.Coffee, false), (MiniPose.Stretch, false), (MiniPose.Gaze, false), (MiniPose.Sleep, true), (MiniPose.Game, true),
         (MiniPose.Dance, false), (MiniPose.Juggle, false), (MiniPose.Guitar, true), (MiniPose.Water, false), (MiniPose.Duel, false), (MiniPose.Ball, false), (MiniPose.HighFive, false), (MiniPose.Pet, false) })
         Check(seen.Contains(want), $"{view} seed {seed}: never saw {want}");
+    foreach (var pose in new[] { MiniPose.Treat, MiniPose.Throw }) Check(seen.Contains((pose, false)) == (animal == AnimalKind.Dog), $"{view} seed {seed}: {pose} with the {animal}");
+    foreach (var pose in Enum.GetValues<AnimalPose>().Where(p => p > AnimalPose.Sleep)) Check(cats.Contains((pose, false)) == (animal == AnimalKind.Dog), $"{view} seed {seed}: {animal} and {pose}");
+    Check((carried && walked) == (animal == AnimalKind.Dog), $"{view} seed {seed}: {animal} fetches and goes for walks");
     foreach (var want in new[] { (AnimalPose.Sit, false), (AnimalPose.Walk, false), (AnimalPose.Sleep, false), (AnimalPose.Leap, true), (AnimalPose.Sit, true) })
         Check(cats.Contains(want) == (animal == AnimalKind.Cat || !want.Item2), $"{view} seed {seed}: {animal} and {want}");
     Check(stroked, $"{view} seed {seed}: the {animal} is stroked");
@@ -549,6 +559,31 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
     off.Pet = null;
     off.Advance(.1);
     Check(off.Animal is null, "the cat can be switched off");
+}
+
+// ---- The dog greets, and is let off the leash when work calls
+{
+    var sim = new OfficeSim(4) { Pet = AnimalKind.Dog };
+    sim.SetStatus(AgentKind.Claude, new(AgentState.Busy));
+    bool barked = false;
+    for (int i = 0; i < 100; i++) { sim.Advance(.1); barked |= sim.Animal!.Pose == AnimalPose.Bark; }
+    Check(barked, "the dog greets whoever comes in");
+    int walks = 0;
+    for (int seed = 1; seed <= 6; seed++)
+    {
+        sim = new OfficeSim(seed) { Pet = AnimalKind.Dog };
+        sim.SetStatus(AgentKind.Codex, new(AgentState.Idle));
+        for (int i = 0; i < 20000 && sim.Animal!.Leash is null; i++) sim.Advance(.1);
+        if (sim.Animal!.Leash is null) continue;
+        walks++;
+        for (int i = 0; i < 20; i++) sim.Advance(.1);
+        sim.SetStatus(AgentKind.Codex, new(AgentState.Busy, "thinking"));
+        sim.Advance(.1);
+        Check(sim.Animal!.Leash is null, $"seed {seed}: work ends the walk");
+        for (int i = 0; i < 100; i++) sim.Advance(.1);
+        Check(sim.Animal!.Pose != AnimalPose.Walk || sim.Minis()[0].Pose == MiniPose.Work, $"seed {seed}: the mini works and the dog is home");
+    }
+    Check(walks > 0, "somebody walks the dog");
 }
 
 // ---- Reactions
