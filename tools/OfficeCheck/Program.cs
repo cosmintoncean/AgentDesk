@@ -379,6 +379,12 @@ foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
     Check(Find(AgentKind.Codex, [shell, (4, 1, "cmd.exe"), (5, 4, "node.exe"), (3, 5, "codex.exe")], []) == Presence.Open, "open: cli in a terminal that is not its parent");
     Check(Find(AgentKind.Claude, [shell, (4, 1, "Code.exe"), (3, 4, "claude.exe")], [(4, "x - Visual Studio Code")]) == Presence.Background, "open: editor extension");
     Check(Find(AgentKind.Claude, [shell, (4, 1, "Code.exe"), (5, 4, "pwsh.exe"), (3, 5, "claude.exe")], [(4, "x")]) == Presence.Open, "open: terminal in an editor");
+    (int, int, string)[] build = [shell, (7, 1, "Cursor.exe"), (8, 7, "Cursor.exe")];
+    Check(Find(AgentKind.Grok, build, [(7, "agentdesk - Grok Build")]) == Presence.Open, "open: Grok Build, which is still called Cursor.exe");
+    Check(Find(AgentKind.Grok, build, []) == Presence.Background, "open: Grok Build without a window");
+    Check(Find(AgentKind.Grok, [shell, (9, 1, "CursorUIViewService.exe")], [(9, "Cursor")]) == Presence.None, "open: Windows' own cursor service is not Grok");
+    Check(Find(AgentKind.Claude, [.. build, (3, 8, "claude.exe")], [(7, "x")]) == Presence.Background, "open: Claude extension in Grok Build");
+    Check(Find(AgentKind.Codex, build, [(7, "x")]) == Presence.None, "open: Grok Build is only Grok");
     Check(Find(AgentKind.Grok, [shell, (6, 1, "chrome.exe")], [(6, "Ideas - Grok - Google Chrome")]) == Presence.Open, "open: browser tab");
     Check(Find(AgentKind.Grok, [shell, (6, 1, "chrome.exe")], [(6, "News - Google Chrome")], 5) == Presence.Open, "open: another tab in front");
     Check(Find(AgentKind.Grok, [shell, (6, 1, "chrome.exe")], [(6, "News - Google Chrome")], 40) == Presence.None, "open: tab forgotten");
