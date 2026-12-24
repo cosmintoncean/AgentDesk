@@ -59,47 +59,59 @@ public sealed partial class OfficeArt
         ".kkwwwwwkkkkkk..",
     ];
 
-    // B/b patches, w white, e eye, n nose, r collar.
+    // A black shepherd: k/K coat, i inner ear, o/O eye, w white, n nose, r/R bandana.
     private static readonly string[] DogSit =
     [
-        "....BBwwbb..",
-        "...BBBwwbbb.",
-        "..BBBBwwbbbb",
-        "..bbBewwebbb",
-        "..bb.wwww.bb",
-        "..bb.wnnw.bb",
-        "..b..wwww..b",
-        "....rrrrrr..",
-        "...BBwwwww..",
-        "..BBBwwwww..",
-        "..BBBwwwww..",
-        "..bbbwwwww..",
-        "..bbbwwbww..",
-        "..bbwwwbwww.",
+        "..k......k....",
+        "..kk....kk....",
+        "..Kik..kik....",
+        "..Kik..kik....",
+        "..Kiikkkiik...",
+        "..KKKKkkkkk...",
+        "..KKkkkkkkk...",
+        "..KkoOkkkoOk..",
+        "..kkkkkkwkkk..",
+        "..kkkkkkkwkkk.",
+        "...kkkkkkwwnn.",
+        "....kkkkkwwww.",
+        "....rRrrRrr...",
+        "...KKkrRrwk...",
+        "..KKkkkrwwk...",
+        "..KKkkkwwwk...",
+        "..KKkkkkwwk...",
+        "..Kkkkkkwkk...",
+        "..kkkkkkkkk...",
+        "..kkkkwwkww...",
     ];
 
     private static readonly string[] DogWalk =
     [
-        "..........BBBw...",
-        ".........BBBwww..",
-        ".........bbewwwn.",
-        ".........bb.wwwww",
-        "...BBBBBBbrrwww..",
-        "..BBBBwwwwrrw....",
-        "..BBBwwwwwwww....",
-        "..bbwwwwwwwww....",
-        "..bbwwwwwwww.....",
+        "............k..k....",
+        "............kk.kk...",
+        "............Kikkk...",
+        "............Kikkk...",
+        "............KKkkkk..",
+        "............KkkoOk..",
+        "............kkkkkwnn",
+        "...KKKKKKKKKrkkkkkkk",
+        "..KKKKkkkkkkRrkwww..",
+        "..KKkkkkkkkkkrRw....",
+        "..Kkkkkkkkkkkkww....",
+        "..kkkkkkkkkkkkw.....",
+        "..kkk..kkkkkkk......",
     ];
 
     private static readonly string[] DogSleep =
     [
-        "...........BBw...",
-        "....BBBBB.BBBww..",
-        "..BBBBBBBrbb--ww.",
-        ".BBBBwwwwrbbwwwwn",
-        ".bbbwwwwwwbbwwww.",
-        "bbbwwwwwwwwwwww..",
-        ".bwwwwwwwwwwwwww.",
+        "............k..k...",
+        "............kk.kk..",
+        "....KKKKKK..Kikkk..",
+        "..KKKKKKKKK.Kikkkk.",
+        ".KKKkkkkkkkKKkkkkk.",
+        ".KKkkkkkkkkrkk--kkk",
+        ".KkkkkkkkkkRrkkkwnn",
+        "kkkkkkkkkkkrkkkkwww",
+        "kkkkkkkwwkkkkkwwk..",
     ];
 
     private void DrawAnimal(Animal it, int tick)
@@ -109,16 +121,17 @@ public sealed partial class OfficeArt
         bool mirror = f is Facing.PlusY or Facing.MinusX;
         bool dog = it.Kind == AnimalKind.Dog;
         var map = it.Pose switch { AnimalPose.Sit => dog ? DogSit : CatSit, AnimalPose.Sleep => dog ? DogSleep : CatSleep, _ => dog ? DogWalk : CatWalk };
-        int legs = it.Pose is AnimalPose.Walk or AnimalPose.Leap ? 3 : 0, x0 = Mid - 7, top = Foot - legs - map.Length;
+        int legs = it.Pose is AnimalPose.Walk or AnimalPose.Leap ? dog ? 5 : 3 : 0, x0 = Mid - (dog && it.Pose != AnimalPose.Sit ? 9 : 7), top = Foot - legs - map.Length;
         bool blink = tick % 37 == 0 || it.Happy && it.Pose == AnimalPose.Sit;
-        uint coat = dog ? 0xFF8A5230 : 0xFF3A374F, light = dog ? 0xFFA9683E : 0xFF56526F;
+        uint coat = dog ? 0xFF2D2B35 : 0xFF3A374F, light = dog ? 0xFF4D4957 : 0xFF56526F;
         const uint white = 0xFFF7F3F8, pink = 0xFFF09AA6;
         for (int y = 0; y < map.Length; y++)
             for (int x = 0; x < map[y].Length; x++)
                 Dot(x0 + x, top + y, map[y][x] switch
                 {
-                    'k' or 'b' => coat, 'K' or 'B' => light, 'n' => Ink, 'r' => Red, 'w' => white, 'p' => pink, '-' => dog ? Ink : 0xFF9A96B8,
-                    'e' => dog ? blink ? coat : Ink : blink ? Ink : 0xFFFFD84A, _ => 0u,
+                    'k' => coat, 'K' => light, 'i' => 0xFF9A6A5E, 'n' => 0xFF0E0D14, 'r' => 0xFFE0523E, 'R' => 0xFFFFB45C,
+                    'o' => blink ? coat : 0xFFC97A2E, 'O' => blink ? coat : 0xFFF5BE6A, 'w' => white, 'p' => pink, '-' => dog ? 0xFF8D8796 : 0xFF9A96B8,
+                    'e' => blink ? Ink : 0xFFFFD84A, _ => 0u,
                 });
 
         if (dog) DogParts();
@@ -143,17 +156,24 @@ public sealed partial class OfficeArt
         {
             // The tail wags in bursts, and all the time while somebody strokes the dog.
             int wag = it.Happy ? tick & 1 : tick / 24 % 3 == 0 ? tick / 2 & 1 : 0;
-            if (it.Pose == AnimalPose.Sleep) { Fill(x0 + 1, Foot - 1, 7 + (tick / 12 & 1), 1, light); return; }
+            if (it.Pose == AnimalPose.Sleep) { Fill(x0 + 1, Foot - 1, 6 + (tick / 12 & 1), 1, light); return; }
             if (it.Pose == AnimalPose.Sit)
             {
-                Fill(x0, Foot - 3 - wag, 2, 2, coat);
-                Fill(x0 - 1 - wag, Foot - 5 - wag, 2, 2, white);
-                if (it.Happy || tick / 30 % 3 == 1) Fill(x0 + 7, top + 6, 2, 2 + (tick / 2 & 1), pink);
+                // The long tail lies on the floor and sweeps up at the end.
+                Fill(x0 - 1, Foot - 2, 4, 2, coat);
+                Fill(x0 - 3, Foot - 3 - wag, 3, 2, coat);
+                Fill(x0 - 4, Foot - 5 - wag * 2, 2, 3, light);
+                if (it.Happy || tick / 30 % 3 == 1) Fill(x0 + 9, top + 12, 2, 1 + (tick / 2 & 1), pink);
                 return;
             }
-            Fill(x0 + 1, top + 3, 2, 3, coat);
-            Fill(x0 - (tick / 2 & 1), top + 1, 2, 2, white);
-            foreach (int x in (tick & 3) switch { 0 => new[] { 2, 6, 9, 12 }, 2 => [3, 4, 10, 11], _ => [2, 4, 9, 11] }) Fill(x0 + x, Foot - 3, 1, 3, white);
+            Fill(x0 + 1, top + 8, 2, 3, coat);
+            Fill(x0 - 1 - (tick / 2 & 1), top + 10, 3, 2, coat);
+            Fill(x0 - 2 - (tick / 2 & 1), top + 11, 2, 3, light);
+            foreach (int x in (tick & 3) switch { 0 => new[] { 1, 5, 10, 14 }, 2 => [3, 4, 11, 12], _ => [2, 4, 10, 12] })
+            {
+                Fill(x0 + x, Foot - 5, 2, 4, coat);
+                Fill(x0 + x, Foot - 1, 2, 1, white);
+            }
         }
 
         var (wx, wy) = Turn(it.X, it.Y);
@@ -169,8 +189,8 @@ public sealed partial class OfficeArt
                 if (c != 0) Plot(sx + (mirror ? Mid - x : x - Mid), row + y - Foot, near + Foot - y, c);
             }
         hitId = 0;
-        if (it.Pose == AnimalPose.Sleep && !it.Happy) DrawSnooze(sx + (mirror ? -8 : dog ? 5 : 2), row - (dog ? 11 : 9), near, tick);
-        if (it.Happy) Hearts(sx + (mirror ? -4 : 4), row - 15, near + 60, tick);
+        if (it.Pose == AnimalPose.Sleep && !it.Happy) DrawSnooze(sx + (mirror ? -8 : dog ? 7 : 2), row - (dog ? 13 : 9), near, tick);
+        if (it.Happy) Hearts(sx + (mirror ? -4 : 4), row - (dog ? 21 : 15), near + 60, tick);
     }
 
     private void Hearts(int cx, int bottom, float near, int tick)
