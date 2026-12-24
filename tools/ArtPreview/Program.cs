@@ -90,6 +90,7 @@ foreach (var (name, view) in views)
         ("play4", [Rest(Codex, OfficeLayout.Sofa(0), MiniPose.Guitar, true), Rest(Claude, OfficeLayout.Plant, MiniPose.Water), Pair(Grok, view, true, MiniPose.Duel, 14, 1)], On(110, 70, 0, Facing.PlusX, AnimalPose.Walk)),
         ("dog1", [Idle(Codex, "idle"), Rest(Claude, OfficeLayout.Coffee, MiniPose.Coffee), new(Grok, 112, 92, kneel, MiniPose.Pet)], On(120, 84, 0, Facing.PlusX, AnimalPose.Sit, true) with { Kind = AnimalKind.Dog }),
         ("dog2", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle")], On(46, 80, 0, Facing.PlusX, AnimalPose.Sleep) with { Kind = AnimalKind.Dog }),
+        ("dog4", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Sit) with { Kind = AnimalKind.Dog }),
         ("dog3", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle")], On(132, 70, 0, Facing.PlusX, AnimalPose.Walk) with { Kind = AnimalKind.Dog }),
     })
     {
