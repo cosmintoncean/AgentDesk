@@ -7,7 +7,8 @@ A small Windows desktop widget: an isometric pixel-art office where Codex, Claud
 - **Tray icon:** click to show or hide the office. It flashes and plays a sound when an agent starts waiting for you.
 - **Rest the mouse on a mini** for its project, git branch, time on the task, and last test result.
 - **At a usage limit**, a mini stays at its desk with a game, its phone, or a nap. The bubble shows when the limit resets, if the agent says so.
-- **Idle minis** use the sofa and the coffee machine, look out of the window, chat, and doze off after ten minutes. A mini leaves through the door when its app closes.
+- **Idle minis** use the sofa and the coffee machine, look out of the window, water the plant, dance, juggle, play the guitar, and doze off after ten minutes. Two of them chat, throw a ball, or play rock, paper, scissors. A mini leaves through the door when its app closes.
+- **The office cat** naps, wanders, and sits on desks nobody is using. Prefer a dog? **Right-click > Office dog**. The dog stays on the floor and likes to wait by the door. Click either one to stroke it, or untick it to have none.
 - **The whiteboard** counts today's finished tasks and passed and failed test runs. Click it for the full recap.
 - The windows follow the time of day, and the office decorates itself in December and late October.
 - Only one office runs per signed-in user. Starting Agent Desk again, from any folder, replaces the running copy.

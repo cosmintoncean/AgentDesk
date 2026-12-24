@@ -11,9 +11,9 @@ public enum AgentKind { Codex, Claude, Grok }
 
 /// <summary>
 /// Stand, Phone, Coffee and Stretch turn to the viewer by themselves. Game, Phone and Sleep also work at the desk, and
-/// Sit, Phone and Sleep on the sofa.
+/// Sit, Phone, Sleep and Guitar on the sofa. Duel, Ball and HighFive need a partner at the other chat spot.
 /// </summary>
-public enum MiniPose { Stand, Walk, Work, Wait, Done, Game, Phone, Sleep, Sit, Coffee, Stretch, Gaze }
+public enum MiniPose { Stand, Walk, Work, Wait, Done, Game, Phone, Sleep, Sit, Coffee, Stretch, Gaze, Dance, Juggle, Guitar, Water, Pet, Duel, Ball, HighFive }
 
 /// <summary>Short reaction to a test or CI result.</summary>
 public enum Mood { None, Cheer, Slump }
@@ -44,6 +44,12 @@ public sealed record Mini(AgentKind Agent, double X, double Y, Facing Facing, Mi
     public Mood Mood { get; init; }
     /// <summary>Project name for the nameplate at the desk. Only used while seated.</summary>
     public string? Plate { get; init; }
+    /// <summary>Ticks since the game with a partner began, so that both move together.</summary>
+    public int Beat { get; init; }
+    /// <summary>Draws what the two partners share, such as the ball.</summary>
+    public bool Lead { get; init; }
+    /// <summary>0 rock, 1 paper, 2 scissors. null until the hands are shown.</summary>
+    public int? Hand { get; init; }
 }
 
 public readonly record struct Spot(double X, double Y, Facing Facing);
@@ -76,6 +82,9 @@ public static class OfficeLayout
     /// <summary>In front of a window. The windows stay on the back wall when the furniture turns.</summary>
     public static Spot Window(OfficeView view, bool second) =>
         view.FlipY ? new(second ? 96 : 118, second ? 132 : 128, Facing.PlusY) : new(second ? 122 : 70, 32, Facing.MinusY);
+
+    /// <summary>Beside the plant next to the desks.</summary>
+    public static Spot Plant => new(14, 32, Facing.MinusY);
 
     public static Spot Whiteboard(OfficeView view) => view.FlipY ? new(170, 92, Facing.PlusX) : new(14, 38, Facing.MinusX);
 
@@ -144,7 +153,7 @@ public sealed partial class OfficeArt
     /// 0 or 255 only. It is reused by the next call.
     /// </summary>
     public uint[] Render(IReadOnlyList<Mini> minis, OfficeView officeView, double door, int tick,
-        Ambience surroundings = default, IReadOnlyList<BoardRow>? board = null)
+        Ambience surroundings = default, IReadOnlyList<BoardRow>? board = null, Animal? animal = null)
     {
         view = officeView;
         ambience = surroundings;
@@ -166,6 +175,7 @@ public sealed partial class OfficeArt
             Screen(agent, minis.FirstOrDefault(m => m.Agent == agent && m.Seated)?.Pose, tick);
         foreach (var m in minis)
             if (m is { Seated: true, Extra: false } && !string.IsNullOrWhiteSpace(m.Plate)) Nameplate(m.Agent, m.Plate.Trim());
+        if (animal is not null) DrawAnimal(animal, tick);
         for (int i = 0; i < minis.Count; i++)
         {
             hitId = (byte)(i + 1);
@@ -178,7 +188,7 @@ public sealed partial class OfficeArt
 
     /// <summary>Index of the mini drawn at a canvas pixel in the last frame, or -1. Divide window pixels by 2 first.</summary>
     public int HitTest(int x, int y) =>
-        x < 0 || y < 0 || x >= Width || y >= Height || hit[y * Width + x] == BoardHit ? -1 : hit[y * Width + x] - 1;
+        x < 0 || y < 0 || x >= Width || y >= Height || hit[y * Width + x] >= AnimalHit ? -1 : hit[y * Width + x] - 1;
 
     // ---- Raster -------------------------------------------------------------------------------------------
 
@@ -575,6 +585,8 @@ public sealed partial class OfficeArt
         if (c != 0 && x >= 0 && y >= 0 && x < SpriteW && y < SpriteH) sprite[y * SpriteW + x] = c;
     }
 
+    private bool Solid(int x, int y) => x >= 0 && y >= 0 && x < SpriteW && y < SpriteH && sprite[y * SpriteW + x] != 0;
+
     private void Fill(int x0, int y0, int w, int h, uint c)
     {
         for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) Dot(x, y, c);
@@ -586,18 +598,20 @@ public sealed partial class OfficeArt
         var p = Palette.Of(m.Agent);
         Facing f = Turn(m.Facing);
         // Standing minis face the camera from every corner, and so does one who turns round with a phone.
-        bool toViewer = m.Pose is MiniPose.Stand or MiniPose.Phone or MiniPose.Coffee or MiniPose.Stretch;
+        bool toViewer = m.Pose is MiniPose.Stand or MiniPose.Phone or MiniPose.Coffee or MiniPose.Stretch
+            or MiniPose.Dance or MiniPose.Juggle or MiniPose.Pet or MiniPose.Duel or MiniPose.Ball or MiniPose.HighFive;
         if (toViewer && !m.Couch && f is (Facing.MinusX or Facing.MinusY)) f = (Facing)(((int)f + 2) % 4);
         bool towards = f is Facing.PlusX or Facing.PlusY;
         // Sprites are drawn looking to the viewer's right, then mirrored. Logos go on last, unmirrored.
         bool mirror = f is Facing.PlusY or Facing.MinusX;
         bool waiting = m.Pose == MiniPose.Wait, typing = m.Pose is MiniPose.Work or MiniPose.Game, stretch = m.Pose == MiniPose.Stretch, sits = m.Seated || m.Couch, asleep = m.Pose == MiniPose.Sleep;
-        int step = m.Pose == MiniPose.Walk ? tick & 3 : 0;
-        int bob = m.Pose == MiniPose.Walk ? step & 1 : m.Pose == MiniPose.Done || m.Mood == Mood.Cheer ? (tick / 2) & 1 : 0;
+        bool dance = m.Pose == MiniPose.Dance, kneel = m.Pose == MiniPose.Pet, lively = dance || kneel || m.Pose is MiniPose.Juggle or MiniPose.Duel or MiniPose.Ball or MiniPose.HighFive or MiniPose.Water;
+        int step = m.Pose == MiniPose.Walk ? tick & 3 : dance ? (tick / 3 & 1) * 2 + 1 : 0;
+        int bob = m.Pose == MiniPose.Walk ? step & 1 : dance ? (tick % 3 == 0 ? 0 : 1) : m.Pose == MiniPose.Done || m.Mood == Mood.Cheer ? (tick / 2) & 1 : 0;
         uint shade = Shade(p.Hoodie, .8), deep = Shade(p.Hoodie, .66), light = Shade(p.Hoodie, 1.12);
 
         // Legs. Row numbers count down the sprite; Foot is the first row below the shoes.
-        int hip = sits ? Foot : Foot - 5;
+        int hip = sits ? Foot : kneel ? Foot - 3 : Foot - 5;
         if (sits)
         {
             Fill(Mid - 4, Foot - 1, 9, 2, p.Pants);
@@ -611,7 +625,7 @@ public sealed partial class OfficeArt
         }
         void Leg(int x, int lift)
         {
-            Fill(x, hip, 3, 4 - lift, p.Pants);
+            Fill(x, hip, 3, Foot - 1 - hip - lift, p.Pants);
             Fill(x, Foot - 1 - lift, towards ? 4 : 3, 1, p.Shoes);
         }
 
@@ -625,7 +639,7 @@ public sealed partial class OfficeArt
         void Arm(bool right)
         {
             int x = right ? Mid + 6 : Mid - 7, inner = right ? Mid + 5 : Mid - 5;
-            if (waiting && right || stretch) return;
+            if (waiting && right || stretch || lively) return;
             uint c = right ? shade : light;
             int swing = m.Pose == MiniPose.Walk ? (step == 1 ? 1 : step == 3 ? -1 : 0) * (right ? 1 : -1) : 0;
             if (typing)
@@ -662,11 +676,12 @@ public sealed partial class OfficeArt
                 Dot(Mid - 6 + x, top + y, c);
             }
         if (ambience.Season == Season.Winter) SantaHat(top);
+        if (dance) Headphones(top, p.Accent);
         if (face)
         {
             uint mouth = 0xFF8C3B45;
             if (m.Talk && m.Pose is MiniPose.Work or MiniPose.Wait or MiniPose.Stand) Fill(Mid + 1, top + 9 + (tick / 2 & 1), 2, 2 - (tick / 2 & 1), mouth);
-            else if (m.Pose == MiniPose.Done) { Dot(Mid, top + 9, mouth); Dot(Mid + 3, top + 9, mouth); Fill(Mid + 1, top + 10, 2, 1, mouth); }
+            else if (m.Pose is MiniPose.Done or MiniPose.HighFive or MiniPose.Dance or MiniPose.Pet) { Dot(Mid, top + 9, mouth); Dot(Mid + 3, top + 9, mouth); Fill(Mid + 1, top + 10, 2, 1, mouth); }
             else Fill(Mid + 1, top + 10, 2, 1, Shade(p.Skin, .62));
         }
 
@@ -684,6 +699,7 @@ public sealed partial class OfficeArt
             Dot(Mid + 9 + wave, body - 13, p.Skin);
         }
 
+        if (lively) PlayArms(m, body, tick, p.Hoodie, shade, deep, p.Skin);
         if (stretch) DrawStretch(body, tick, p.Hoodie, shade, deep, p.Skin);
 
         var (wx, wy) = Turn(m.X, m.Y);
@@ -700,7 +716,6 @@ public sealed partial class OfficeArt
                 if (c == 0 && (Solid(x - 1, y) || Solid(x + 1, y) || Solid(x, y - 1) || Solid(x, y + 1))) c = Ink;
                 if (c != 0) Plot(sx + (mirror ? Mid - x : x - Mid), baseRow + y - Foot, near + Foot - y, c);
             }
-        bool Solid(int x, int y) => x >= 0 && y >= 0 && x < SpriteW && y < SpriteH && sprite[y * SpriteW + x] != 0;
 
         // Logo on the chest, and as a back print, so the agent can be told apart from either side.
         for (int y = 0; y < 7; y++)
@@ -712,6 +727,7 @@ public sealed partial class OfficeArt
                 Plot(sx + x - 3, baseRow + row - Foot, near + Foot - row + .5f, mark == '1' ? p.LogoMain : p.LogoLight);
             }
         DrawProps(m, sx, baseRow + body - Foot, near + 8, mirror, tick);
+        if (!m.Couch || towards) PlayProps(m, sx, baseRow + body - Foot, near + 8, mirror, tick);
         if (asleep) DrawSnooze(sx, baseRow + top - Foot, near, tick);
         DrawMood(m.Mood, sx, baseRow + top - Foot, near, tick);
     }

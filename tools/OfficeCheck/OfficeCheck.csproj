@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../Art/*.cs;../../Agents/*.cs;../../Office/OfficeSim.cs;../../Office/Recap.cs;../../UpdateVersion.cs" Exclude="../../Agents/WindowFocus.cs;../../Agents/Desktop.cs;../../Agents/IdleTime.cs" LinkBase="App" />
+    <Compile Include="../../Art/*.cs;../../Agents/*.cs;../../Office/OfficeSim.cs;../../Office/OfficePet.cs;../../Office/Recap.cs;../../UpdateVersion.cs" Exclude="../../Agents/WindowFocus.cs;../../Agents/Desktop.cs;../../Agents/IdleTime.cs" LinkBase="App" />
   </ItemGroup>
 </Project>
