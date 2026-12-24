@@ -467,32 +467,33 @@ foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
 // More seeds: dotnet run --project tools/OfficeCheck -- 40
 int seeds = args.Length > 0 ? int.Parse(args[0]) : 3;
 foreach (int seed in Enumerable.Range(1, seeds))
+foreach (var animal in Enum.GetValues<AnimalKind>())
 foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
 {
-    var sim = new OfficeSim(seed) { HasCat = true };
+    var sim = new OfficeSim(seed) { Pet = animal };
     sim.SetView(view);
     (double X0, double Y0, double X1, double Y1, string Name)[] furniture = [(4, 90, 16, 136, "sofa"), (37, 102, 53, 124, "table"), (130, 121, 164, 135, "kitchen"),
         (22, 3, 66, 26, "desk 1"), (74, 3, 118, 26, "desk 2"), (126, 3, 170, 26, "desk 3")];
     foreach (var a in Enum.GetValues<AgentKind>()) sim.SetStatus(a, new(AgentState.Idle, null, "proj", 2));
     var seen = new HashSet<(MiniPose, bool)>();
     var clash = new HashSet<string>();
-    var cats = new HashSet<(CatPose, bool)>();
-    (Cat Cat, bool Any) lastCat = (sim.Cat!, false);
+    var cats = new HashSet<(AnimalPose, bool)>();
+    (Animal Cat, bool Any) lastCat = (sim.Animal!, false);
     bool talked = false, napBubble = false, stroked = false;
     for (int i = 0; i < 36000; i++)
     {
         sim.Advance(.1);
         if (i == 24000) sim.SetStatus(AgentKind.Claude, new(AgentState.Limited));
         var all = sim.Minis();
-        var cat = sim.Cat!;
+        var cat = sim.Animal!;
         cats.Add((cat.Pose, cat.Z > 0));
         stroked |= cat.Happy;
-        if (lastCat.Any && Math.Abs(cat.X - lastCat.Cat.X) + Math.Abs(cat.Y - lastCat.Cat.Y) > 9) clash.Add("the cat jumped too far");
+        if (lastCat.Any && Math.Abs(cat.X - lastCat.Cat.X) + Math.Abs(cat.Y - lastCat.Cat.Y) > 9) clash.Add("the animal jumped too far");
         lastCat = (cat, true);
         if (cat.Z == 0) foreach (var f in furniture) if (cat.X > f.X0 && cat.X < f.X1 && cat.Y > f.Y0 && cat.Y < f.Y1) clash.Add($"cat in {f.Name}");
         foreach (var g in all.Where(m => m.Pose is MiniPose.Duel or MiniPose.Ball or MiniPose.HighFive))
             if (all.Count(m => m.Pose == g.Pose && m.Beat == g.Beat && m.Lead != g.Lead) != 1) clash.Add($"{g.Agent} plays {g.Pose} alone");
-        if (all.Exists(m => m.Pose == MiniPose.Pet) && cat.Pose is CatPose.Walk or CatPose.Leap) clash.Add("strokes a cat that has left");
+        if (all.Exists(m => m.Pose == MiniPose.Pet) && cat.Pose is AnimalPose.Walk or AnimalPose.Leap) clash.Add("strokes a cat that has left");
         foreach (var m in all)
         {
             seen.Add((m.Pose, m.Seated || m.Couch));
@@ -501,15 +502,15 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
             foreach (var f in furniture) if (!m.Seated && m.X > f.X0 && m.X < f.X1 && m.Y > f.Y0 && m.Y < f.Y1) clash.Add($"{m.Agent} in {f.Name}");
             foreach (var n in all) if (n != m && m.Pose != MiniPose.Walk && n.Pose != MiniPose.Walk && Math.Abs(n.X - n.Y - m.X + m.Y) < 12 && Math.Abs(n.X + n.Y - m.X - m.Y) / 2 < 18) clash.Add($"{m.Agent} on {n.Agent} {m.Pose} {n.Pose}");
         }
-        if (i % 500 == 0) art.Render(all, view, sim.Door, sim.Tick, cat: cat);
+        if (i % 500 == 0) art.Render(all, view, sim.Door, sim.Tick, animal: cat);
     }
     Check(clash.Count == 0, $"{view} seed {seed}: {string.Join(", ", clash)}");
     foreach (var want in new[] { (MiniPose.Stand, false), (MiniPose.Phone, false), (MiniPose.Phone, true), (MiniPose.Sit, true), (MiniPose.Coffee, false), (MiniPose.Stretch, false), (MiniPose.Gaze, false), (MiniPose.Sleep, true), (MiniPose.Game, true),
         (MiniPose.Dance, false), (MiniPose.Juggle, false), (MiniPose.Guitar, true), (MiniPose.Water, false), (MiniPose.Duel, false), (MiniPose.Ball, false), (MiniPose.HighFive, false), (MiniPose.Pet, false) })
         Check(seen.Contains(want), $"{view} seed {seed}: never saw {want}");
-    foreach (var want in new[] { (CatPose.Sit, false), (CatPose.Walk, false), (CatPose.Sleep, false), (CatPose.Leap, true), (CatPose.Sit, true) })
-        Check(cats.Contains(want), $"{view} seed {seed}: the cat never did {want}");
-    Check(stroked, $"{view} seed {seed}: the cat is stroked");
+    foreach (var want in new[] { (AnimalPose.Sit, false), (AnimalPose.Walk, false), (AnimalPose.Sleep, false), (AnimalPose.Leap, true), (AnimalPose.Sit, true) })
+        Check(cats.Contains(want) == (animal == AnimalKind.Cat || !want.Item2), $"{view} seed {seed}: {animal} and {want}");
+    Check(stroked, $"{view} seed {seed}: the {animal} is stroked");
     Check(talked && !napBubble, $"{view}: chats, and sleeps without a bubble");
     sim.SetStatus(AgentKind.Claude, new(AgentState.Busy, "thinking"));
     sim.Advance(.1);
@@ -521,27 +522,27 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
     int asked = 0;
     for (int seed = 1; seed <= 12; seed++)
     {
-        var sim = new OfficeSim(seed) { HasCat = true };
+        var sim = new OfficeSim(seed) { Pet = AnimalKind.Cat };
         AgentKind? desk = null;
         for (int i = 0; i < 12000 && desk is null; i++)
         {
             sim.Advance(.1);
-            if (sim.Cat is { Z: > 13, Pose: not CatPose.Leap } c) desk = (AgentKind)(int)((c.X - 20) / 52);
+            if (sim.Animal is { Z: > 13, Pose: not AnimalPose.Leap } c) desk = (AgentKind)(int)((c.X - 20) / 52);
         }
         if (desk is not { } agent) continue;
         asked++;
         sim.SetStatus(agent, new(AgentState.Busy, "thinking"));
         for (int i = 0; i < 12; i++) sim.Advance(.1);
-        Check(sim.Cat!.Z == 0, $"seed {seed}: the cat leaves {agent}'s desk");
-        for (int i = 0; i < 1500; i++) { sim.Advance(.1); if (sim.Cat! is { Z: > 0, Y: < 40 } && Math.Abs(sim.Cat.X - OfficeLayout.Seat(agent).X) < 10) { Check(false, $"seed {seed}: the cat is back on a busy desk"); break; } }
+        Check(sim.Animal!.Z == 0, $"seed {seed}: the cat leaves {agent}'s desk");
+        for (int i = 0; i < 1500; i++) { sim.Advance(.1); if (sim.Animal! is { Z: > 0, Y: < 40 } && Math.Abs(sim.Animal.X - OfficeLayout.Seat(agent).X) < 10) { Check(false, $"seed {seed}: the cat is back on a busy desk"); break; } }
     }
     Check(asked > 0, "the cat was on a desk");
-    var off = new OfficeSim(1) { HasCat = true };
-    off.StrokeCat();
-    Check(off.Cat!.Happy, "a click strokes the cat");
-    off.HasCat = false;
+    var off = new OfficeSim(1) { Pet = AnimalKind.Cat };
+    off.StrokePet();
+    Check(off.Animal!.Happy, "a click strokes the cat");
+    off.Pet = null;
     off.Advance(.1);
-    Check(off.Cat is null, "the cat can be switched off");
+    Check(off.Animal is null, "the cat can be switched off");
 }
 
 // ---- Reactions

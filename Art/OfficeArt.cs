@@ -153,7 +153,7 @@ public sealed partial class OfficeArt
     /// 0 or 255 only. It is reused by the next call.
     /// </summary>
     public uint[] Render(IReadOnlyList<Mini> minis, OfficeView officeView, double door, int tick,
-        Ambience surroundings = default, IReadOnlyList<BoardRow>? board = null, Cat? cat = null)
+        Ambience surroundings = default, IReadOnlyList<BoardRow>? board = null, Animal? animal = null)
     {
         view = officeView;
         ambience = surroundings;
@@ -175,7 +175,7 @@ public sealed partial class OfficeArt
             Screen(agent, minis.FirstOrDefault(m => m.Agent == agent && m.Seated)?.Pose, tick);
         foreach (var m in minis)
             if (m is { Seated: true, Extra: false } && !string.IsNullOrWhiteSpace(m.Plate)) Nameplate(m.Agent, m.Plate.Trim());
-        if (cat is not null) DrawCat(cat, tick);
+        if (animal is not null) DrawAnimal(animal, tick);
         for (int i = 0; i < minis.Count; i++)
         {
             hitId = (byte)(i + 1);
@@ -188,7 +188,7 @@ public sealed partial class OfficeArt
 
     /// <summary>Index of the mini drawn at a canvas pixel in the last frame, or -1. Divide window pixels by 2 first.</summary>
     public int HitTest(int x, int y) =>
-        x < 0 || y < 0 || x >= Width || y >= Height || hit[y * Width + x] >= CatHit ? -1 : hit[y * Width + x] - 1;
+        x < 0 || y < 0 || x >= Width || y >= Height || hit[y * Width + x] >= AnimalHit ? -1 : hit[y * Width + x] - 1;
 
     // ---- Raster -------------------------------------------------------------------------------------------
 

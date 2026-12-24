@@ -39,7 +39,7 @@ public partial class MainWindow : Window
     private readonly OfficeArt art = LoadArt();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private List<Mini> minis = [];
-    private bool polling, pollAgain, dragging, pressedBoard, pressedCat, boardOpen;
+    private bool polling, pollAgain, dragging, pressedBoard, pressedPet, boardOpen;
     /// <summary>Mouse on the screen when the button went down, and where the window was.</summary>
     private System.Drawing.Point? pressedAt;
     private System.Windows.Point windowAt;
@@ -59,7 +59,7 @@ public partial class MainWindow : Window
         ContextMenu = new ContextMenu();
         ContextMenu.Opened += (_, _) => FillMenu(ContextMenu);
         FillMenu(ContextMenu);
-        sim.HasCat = settings.Cat;
+        sim.Pet = settings.Pet;
         RestorePosition();
         // The monitor is only known once the window exists.
         SourceInitialized += (_, _) => UpdateView();
@@ -101,7 +101,7 @@ public partial class MainWindow : Window
         clock.Restart();
         if (!IsVisible && IsLoaded) return;
         minis = sim.Minis();
-        uint[] frame = art.Render(minis, sim.View, sim.Door, sim.Tick, Ambience.At(DateTime.Now, settings.Decorations), Board(), sim.Cat);
+        uint[] frame = art.Render(minis, sim.View, sim.Door, sim.Tick, Ambience.At(DateTime.Now, settings.Decorations), Board(), sim.Animal);
         bitmap.WritePixels(new Int32Rect(0, 0, OfficeArt.Width, OfficeArt.Height), frame, OfficeArt.Width * 4, 0);
     }
 
@@ -215,7 +215,7 @@ public partial class MainWindow : Window
         var at = e.GetPosition(Office);
         pressedAgent = MiniAt(at)?.Agent;
         pressedBoard = art.HitsBoard((int)(at.X / 2), (int)(at.Y / 2));
-        pressedCat = art.HitsCat((int)(at.X / 2), (int)(at.Y / 2));
+        pressedPet = art.HitsAnimal((int)(at.X / 2), (int)(at.Y / 2));
         pressedAt = System.Windows.Forms.Cursor.Position;
         windowAt = new(Left, Top);
         dragging = false;
@@ -246,7 +246,7 @@ public partial class MainWindow : Window
         bool click = pressedAt is not null && !dragging;
         ReleaseMouseCapture();
         if (click && pressedAgent is { } agent) WindowFocus.Focus(agent);
-        else if (click && pressedCat) sim.StrokeCat();
+        else if (click && pressedPet) sim.StrokePet();
         else if (click && pressedBoard)
         {
             bool open = !boardOpen;
@@ -291,7 +291,8 @@ public partial class MainWindow : Window
         Toggle("Remind me when an agent is stuck", settings.Reminders, on => settings.Reminders = on);
         Toggle("Watch GitHub CI", settings.WatchCi, on => settings.WatchCi = on);
         Toggle("Seasonal decorations", settings.Decorations, on => settings.Decorations = on);
-        Toggle("Office cat", settings.Cat, on => sim.HasCat = settings.Cat = on);
+        foreach (var kind in Enum.GetValues<AnimalKind>())
+            Toggle($"Office {kind.ToString().ToLowerInvariant()}", settings.Pet == kind, on => sim.Pet = settings.Pet = on ? kind : null);
         Add("Claude cloud sessions…", () => new CloudWindow(settings, cloud).Show()).IsChecked = settings.CloudAddress is not null;
         Add("Phone alerts…", () => new PhoneWindow(settings).Show()).IsChecked = settings.PhoneAddress is not null;
         menu.Items.Add(new Separator());

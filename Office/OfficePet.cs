@@ -2,10 +2,10 @@ using AgentDesk.Art;
 
 namespace AgentDesk.Office;
 
-/// <summary>Moves the office cat between the floor, the coffee table and desks nobody sits at.</summary>
-public sealed class OfficeCat(Random random)
+/// <summary>Moves the office cat or dog. Only the cat climbs onto the coffee table and desks nobody sits at.</summary>
+public sealed class OfficePet(AnimalKind kind, Random random)
 {
-    private const double Speed = 26, LeapTime = 0.45, SeatTop = 13.5;
+    private const double LeapTime = 0.45, SeatTop = 13.5;
 
     /// <param name="Floor">Where the cat stands before it jumps up, or where it settles when <paramref name="Up"/> is null.</param>
     /// <param name="Desk">Whose desk it is.</param>
@@ -19,6 +19,13 @@ public sealed class OfficeCat(Random random)
             new Place(new(x - 1, 48, Facing.MinusY), new(x - 1, 19, i == 1 ? Facing.PlusY : Facing.PlusX), SeatTop, (AgentKind)i)),
     ];
 
+    private static readonly Place[] DogPlaces = [.. Places.Take(4), new(new(18, 70, Facing.PlusX)), new(new(132, 70, Facing.PlusX))];
+
+    private Place[] Mine => kind == AnimalKind.Dog ? DogPlaces : Places;
+    private double Speed => kind == AnimalKind.Dog ? 34 : 26;
+
+    public AnimalKind Kind => kind;
+
     private Place at = Places[2];
     private Place? next;
     private List<Spot> path = [];
@@ -29,11 +36,11 @@ public sealed class OfficeCat(Random random)
 
     private bool Settled => next is null && leap is null && path.Count == 0;
 
-    /// <summary>Where a mini kneels to stroke the cat, or null while the cat is walking or out of reach.</summary>
-    public Spot? Beside(OfficeView view) => Settled && at.Up is null
+    /// <summary>Where a mini kneels to stroke the animal, or null while it is walking or out of reach.</summary>
+    public Spot? Beside(OfficeView view) => Settled && at.Up is null && at.Floor.Y != OfficeLayout.AisleY
         ? new(at.Floor.X - 8, at.Floor.Y + 8, view.FlipY ? Facing.PlusY : Facing.PlusX) : null;
 
-    /// <summary>Keeps the cat where it is for a while, because somebody is on the way to it.</summary>
+    /// <summary>Keeps the animal where it is for a while, because somebody is on the way to it.</summary>
     public void Stay(double seconds) => until = Math.Max(until, time + seconds);
 
     /// <summary>Hearts, for a stroke or a click.</summary>
@@ -76,7 +83,7 @@ public sealed class OfficeCat(Random random)
         // The screens are turned to the wall when the furniture is, and would hide the cat.
         Place Pick()
         {
-            var good = Places.Where(p => p != at && p != next && (p.Desk is { } d ? !view.FlipY && !taken(d) : free(p.Up ?? p.Floor))).ToList();
+            var good = Mine.Where(p => p != at && p != next && (p.Desk is { } d ? !view.FlipY && !taken(d) : free(p.Up ?? p.Floor))).ToList();
             return good.Count > 0 ? good[random.Next(good.Count)] : Places[random.Next(4)];
         }
     }
@@ -116,7 +123,7 @@ public sealed class OfficeCat(Random random)
         }
     }
 
-    public Cat Look() => new(x, y, z, facing, leap is not null ? CatPose.Leap : path.Count > 0 ? CatPose.Walk : asleep ? CatPose.Sleep : CatPose.Sit)
+    public Animal Look() => new(kind, x, y, z, facing, leap is not null ? AnimalPose.Leap : path.Count > 0 ? AnimalPose.Walk : asleep ? AnimalPose.Sleep : AnimalPose.Sit)
     {
         Happy = time < happyUntil,
     };

@@ -78,16 +78,19 @@ Mini Pair(AgentKind a, OfficeView view, bool second, MiniPose pose, int beat, in
     var s = OfficeLayout.Chat(view, second);
     return new(a, s.X, s.Y, s.Facing, pose) { Beat = beat, Lead = !second, Hand = hand, Bubble = pose == MiniPose.Duel ? null : "idle" };
 }
-Cat On(double x, double y, double z, Facing f, CatPose pose, bool happy = false) => new(x, y, z, f, pose) { Happy = happy };
+Animal On(double x, double y, double z, Facing f, AnimalPose pose, bool happy = false) => new(AnimalKind.Cat, x, y, z, f, pose) { Happy = happy };
 foreach (var (name, view) in views)
 {
     var kneel = view.FlipY ? Facing.PlusY : Facing.PlusX;
-    foreach (var (scene, minis, cat) in new (string, Mini[], Cat)[]
+    foreach (var (scene, minis, cat) in new (string, Mini[], Animal)[]
     {
-        ("play1", [Pair(Codex, view, false, MiniPose.Duel, 14, 0), Pair(Claude, view, true, MiniPose.Duel, 14, 2), Idle(Grok, "idle") with { Pose = MiniPose.Dance }], On(95, 19, 13.5, Facing.PlusY, CatPose.Sit)),
-        ("play2", [Pair(Codex, view, false, MiniPose.Ball, 4), Pair(Claude, view, true, MiniPose.Ball, 4), Idle(Grok, "idle") with { Pose = MiniPose.Juggle }], On(45, 109, 9, Facing.PlusX, CatPose.Sleep)),
-        ("play3", [Pair(Codex, view, false, MiniPose.HighFive, 5), Pair(Claude, view, true, MiniPose.HighFive, 5), new(Grok, 112, 92, kneel, MiniPose.Pet)], On(120, 84, 0, Facing.PlusX, CatPose.Sit, true)),
-        ("play4", [Rest(Codex, OfficeLayout.Sofa(0), MiniPose.Guitar, true), Rest(Claude, OfficeLayout.Plant, MiniPose.Water), Pair(Grok, view, true, MiniPose.Duel, 14, 1)], On(110, 70, 0, Facing.PlusX, CatPose.Walk)),
+        ("play1", [Pair(Codex, view, false, MiniPose.Duel, 14, 0), Pair(Claude, view, true, MiniPose.Duel, 14, 2), Idle(Grok, "idle") with { Pose = MiniPose.Dance }], On(95, 19, 13.5, Facing.PlusY, AnimalPose.Sit)),
+        ("play2", [Pair(Codex, view, false, MiniPose.Ball, 4), Pair(Claude, view, true, MiniPose.Ball, 4), Idle(Grok, "idle") with { Pose = MiniPose.Juggle }], On(45, 109, 9, Facing.PlusX, AnimalPose.Sleep)),
+        ("play3", [Pair(Codex, view, false, MiniPose.HighFive, 5), Pair(Claude, view, true, MiniPose.HighFive, 5), new(Grok, 112, 92, kneel, MiniPose.Pet)], On(120, 84, 0, Facing.PlusX, AnimalPose.Sit, true)),
+        ("play4", [Rest(Codex, OfficeLayout.Sofa(0), MiniPose.Guitar, true), Rest(Claude, OfficeLayout.Plant, MiniPose.Water), Pair(Grok, view, true, MiniPose.Duel, 14, 1)], On(110, 70, 0, Facing.PlusX, AnimalPose.Walk)),
+        ("dog1", [Idle(Codex, "idle"), Rest(Claude, OfficeLayout.Coffee, MiniPose.Coffee), new(Grok, 112, 92, kneel, MiniPose.Pet)], On(120, 84, 0, Facing.PlusX, AnimalPose.Sit, true) with { Kind = AnimalKind.Dog }),
+        ("dog2", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle")], On(46, 80, 0, Facing.PlusX, AnimalPose.Sleep) with { Kind = AnimalKind.Dog }),
+        ("dog3", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle")], On(132, 70, 0, Facing.PlusX, AnimalPose.Walk) with { Kind = AnimalKind.Dog }),
     })
     {
         uint[] px = art.Render(minis, view, 0, 17, new Ambience(14, Season.None), rows, cat);
@@ -95,7 +98,7 @@ foreach (var (name, view) in views)
         int[] area = new int[4];
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++)
-                if (art.HitsCat(x, y)) area[3]++;
+                if (art.HitsAnimal(x, y)) area[3]++;
                 else if (art.HitTest(x, y) is >= 0 and var i) area[i]++;
         for (int i = 0; i < 3; i++) if (area[i] < 200) { bad++; Console.WriteLine($"{name}/{scene}: {minis[i].Agent} has only {area[i]} clickable pixels"); }
         // The desks turn their screens to the viewer in two views only; the cat avoids them in the others.

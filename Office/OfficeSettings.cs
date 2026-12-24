@@ -18,7 +18,8 @@ internal sealed class OfficeSettings
     public bool Approvals { get; set; } = true;
     public bool Reminders { get; set; } = true;
     public bool Decorations { get; set; } = true;
-    public bool Cat { get; set; } = true;
+    /// <summary>The office animal, or null for none.</summary>
+    public Art.AnimalKind? Pet { get; set; } = Art.AnimalKind.Cat;
     public bool WatchCi { get; set; }
     /// <summary>ntfy topic address for phone alerts. null is off.</summary>
     public string? PhoneAddress { get; set; }
