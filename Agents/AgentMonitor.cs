@@ -38,6 +38,8 @@ public sealed class AgentMonitor(HookBoard hooks, Func<DesktopState> look)
         return result;
     }
 
+    /// <remarks>Cursor became the Grok Build app in November 2026 and kept its file name. Windows has a CursorUIViewService of its own.</remarks>
     public static bool Matches(string processName, AgentKind agent) =>
-        processName.Contains(agent.ToString(), StringComparison.OrdinalIgnoreCase);
+        processName.Contains(agent.ToString(), StringComparison.OrdinalIgnoreCase)
+        || agent == AgentKind.Grok && processName.Equals("Cursor.exe", StringComparison.OrdinalIgnoreCase);
 }

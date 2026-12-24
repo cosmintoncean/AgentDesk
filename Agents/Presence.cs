@@ -43,11 +43,13 @@ public sealed class PresenceFinder
     /// <summary>
     /// Has a window, or was started from a shell. A shell counts without a window because Windows Terminal is often not
     /// its parent. An editor's window does not count: extensions keep their agent running in the background.
+    /// Grok Build is an editor itself, so its own window does.
     /// </summary>
     private static bool IsOpen(int id, DesktopState desktop)
     {
         foreach (var (at, name) in Ancestors(id, desktop))
         {
+            if (at == id && desktop.Windows.Any(w => w.Process == id)) return true;
             if (at != id && Shells.Contains(name)) return true;
             if (Editors.Contains(name)) return false;
             if (desktop.Windows.Any(w => w.Process == at)) return true;

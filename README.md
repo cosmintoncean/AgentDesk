@@ -59,6 +59,7 @@ An agent is in the office while it has an open window, runs in a terminal, or ha
 
 Limits:
 
+- The Grok Build app is the former Cursor and still runs as `Cursor.exe`, so a Cursor from before the change also shows as Grok.
 - Without live updates, Grok only shows as idle while it is open. In a browser, that is all any agent shows.
 - A browser tab is noticed once it is in front, and remembered for 30 minutes after that.
 - Logs do not record permission prompts directly. A file edit pending for over 10 seconds counts as waiting, as does a Codex command that asked for extra permissions. A Claude command awaiting permission looks like a running one.
