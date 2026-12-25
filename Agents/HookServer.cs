@@ -114,7 +114,7 @@ public sealed class HookServer(HookBoard board, string token) : IDisposable
 
     private bool FindAgent(string path, out AgentKind agent)
     {
-        foreach (var kind in Enum.GetValues<AgentKind>())
+        foreach (var kind in HookConfig.Agents)
             if (path == HookConfig.Address(token, kind)) { agent = kind; return true; }
         agent = default;
         return false;

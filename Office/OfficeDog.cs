@@ -139,10 +139,10 @@ public sealed partial class OfficePet
     }
 
     /// <summary>Somebody comes in: a dog that is awake runs to the door and barks.</summary>
-    public void Greet(OfficeView view)
+    public void Greet()
     {
         if (kind != AnimalKind.Dog || !Settled || asleep || z > 0) return;
-        Leave(new(view.FlipY ? new(154, 58, Facing.PlusY) : new(26, 58, Facing.PlusY)));
+        Leave(new(new(26, 58, Facing.PlusY)));
         greeting = true;
     }
 

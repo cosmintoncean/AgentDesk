@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly HookServer server;
     private readonly AgentMonitor monitor;
     private readonly CloudSessions cloud;
+    private readonly LocalStudio studio;
     private readonly Attention attention = new();
     private readonly CiWatcher ci = new();
     private readonly Recap recap = new(Path.Combine(OfficeSettings.Folder, "today.json"));
@@ -52,7 +53,8 @@ public partial class MainWindow : Window
     {
         this.settings = settings;
         server = new HookServer(hooks, settings.HookToken) { ApprovalsEnabled = settings.Approvals };
-        monitor = new AgentMonitor(hooks, Desktop.Read);
+        studio = new LocalStudio(Desktop.Read, LocalStudio.CpuTime) { WatchOllama = settings.Ollama, WatchComfy = settings.ComfyUI };
+        monitor = new AgentMonitor(hooks, Desktop.Read, studio);
         cloud = new CloudSessions(hooks);
         InitializeComponent();
         Office.Source = bitmap;
@@ -74,10 +76,12 @@ public partial class MainWindow : Window
         approvals.SizeChanged += (_, _) => PlaceApprovals();
         // Hook events arrive on background threads.
         server.Changed += () => Dispatcher.BeginInvoke(Poll);
+        studio.Changed += () => Dispatcher.BeginInvoke(Poll);
         cloud.Changed += () => Dispatcher.BeginInvoke(Poll);
         server.ApprovalOpened += a => Dispatcher.BeginInvoke(() => { approvals.Add(a); PlaceApprovals(); });
         server.ApprovalClosed += a => Dispatcher.BeginInvoke(() => approvals.Remove(a));
         server.Start();
+        studio.Start();
         cloud.Follow(settings.CloudAddress);
         motion.Start();
         poll.Start();
@@ -105,7 +109,7 @@ public partial class MainWindow : Window
         bitmap.WritePixels(new Int32Rect(0, 0, OfficeArt.Width, OfficeArt.Height), frame, OfficeArt.Width * 4, 0);
     }
 
-    private BoardRow[] Board() => Enum.GetValues<AgentKind>().Select(a => recap[a]).Select(d => new BoardRow(d.Tasks, d.ChecksPassed, d.ChecksFailed)).ToArray();
+    private BoardRow[] Board() => OfficeLayout.Desks.Select(a => recap[a]).Select(d => new BoardRow(d.Tasks, d.ChecksPassed, d.ChecksFailed)).ToArray();
 
     private async void Poll()
     {
@@ -169,6 +173,7 @@ public partial class MainWindow : Window
         recap.Save(DateTime.Now);
         server.Dispose();
         cloud.Dispose();
+        studio.Dispose();
     }
 
     // ---- Cards --------------------------------------------------------------------------------------------
@@ -286,10 +291,12 @@ public partial class MainWindow : Window
         Add("Snap to top right", () => Snap(true, false));
         Add("Snap to top left", () => Snap(false, false));
         menu.Items.Add(new Separator());
-        foreach (var agent in Enum.GetValues<AgentKind>()) Toggle($"Live updates from {agent}", HookConfig.IsConnected(agent), on => Connect(agent, on));
+        foreach (var agent in HookConfig.Agents) Toggle($"Live updates from {agent}", HookConfig.IsConnected(agent), on => Connect(agent, on));
         Toggle("Approve from the office", settings.Approvals, on => server.ApprovalsEnabled = settings.Approvals = on);
         Toggle("Remind me when an agent is stuck", settings.Reminders, on => settings.Reminders = on);
         Toggle("Watch GitHub CI", settings.WatchCi, on => settings.WatchCi = on);
+        Toggle("Ollama in the office", settings.Ollama, on => { studio.WatchOllama = settings.Ollama = on; Poll(); });
+        Toggle("ComfyUI in the office", settings.ComfyUI, on => { studio.WatchComfy = settings.ComfyUI = on; Poll(); });
         Toggle("Seasonal decorations", settings.Decorations, on => settings.Decorations = on);
         foreach (var kind in Enum.GetValues<AnimalKind>())
             Toggle($"Office {kind.ToString().ToLowerInvariant()}", settings.Pet == kind, on => sim.Pet = settings.Pet = on ? kind : null);
@@ -335,7 +342,7 @@ public partial class MainWindow : Window
 
     private void SavePosition()
     {
-        (settings.Left, settings.Top) = (Left, Top);
+        (settings.Left, settings.Top, settings.Tall) = (Left, Top, Height);
         settings.Save();
     }
 
@@ -344,9 +351,12 @@ public partial class MainWindow : Window
         var desk = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
             SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
         // Ignore a position left on a monitor that is no longer there.
-        if (settings is { Left: { } left, Top: { } top } && desk.Contains(new System.Windows.Point(left + Width / 2, top + Height / 2)))
+        if (settings is { Left: { } left, Top: { } top } && desk.Contains(new System.Windows.Point(left + Width / 2, top + settings.Tall / 2)))
         {
             (Left, Top) = (left, top);
+            // A version with a taller room keeps its lower edge in place on the lower half of the screen.
+            var area = WorkArea();
+            if (top + settings.Tall / 2 > area.Top + area.Height / 2) Top = top + settings.Tall - Height;
             UpdateView();
         }
         else Snap(true, true, save: false);
@@ -361,13 +371,11 @@ public partial class MainWindow : Window
         if (save) SavePosition();
     }
 
-    /// <summary>The office is drawn for the bottom right corner and turned for the others.</summary>
+    /// <summary>The office is drawn for the right half of the screen, and mirrored on the left.</summary>
     private void UpdateView()
     {
         var area = WorkArea();
-        sim.SetView(new OfficeView(
-            FlipX: Left + Width / 2 < area.Left + area.Width / 2,
-            FlipY: Top + Height / 2 < area.Top + area.Height / 2));
+        sim.View = new OfficeView(FlipX: Left + Width / 2 < area.Left + area.Width / 2);
     }
 
     /// <summary>Work area of the monitor the office is on, in WPF units.</summary>

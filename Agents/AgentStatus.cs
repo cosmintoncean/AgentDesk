@@ -22,6 +22,8 @@ public sealed record AgentStatus(AgentState State, string? Detail = null, string
     /// <summary>Reported by hooks rather than read from logs.</summary>
     public bool Live { get; init; }
     public bool Cloud { get; init; }
+    /// <summary>The loaded model, for a server on this PC.</summary>
+    public string? Model { get; init; }
 }
 
 /// <summary>Turns session readings into one state per agent, including the short Done state.</summary>
@@ -93,6 +95,7 @@ public sealed class StatusTracker
             ResetsAt = state == AgentState.Limited && m.Limit is { Known: true } r ? r.Until : null,
             Live = lead?.Live ?? false,
             Cloud = lead?.Cloud ?? false,
+            Model = lead?.Model,
         };
     }
 }

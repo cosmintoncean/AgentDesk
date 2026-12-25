@@ -35,7 +35,7 @@ public sealed partial class OfficeArt
     {
         void Put(int x, int y, uint c) => Plot(cx + (mirror ? -x : x), chest + y, near + 20, c);
         // Seen from behind, whatever is in the hands is hidden.
-        if (m.Couch && Turn(m.Facing) is (Facing.MinusX or Facing.MinusY)) return;
+        if (m.Couch && m.Facing is (Facing.MinusX or Facing.MinusY)) return;
         uint skin = Palette.Of(m.Agent).Skin;
         if (m.Pose == MiniPose.Phone)
         {

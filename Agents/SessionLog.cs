@@ -17,6 +17,8 @@ public sealed record SessionReading(SessionPhase Phase, string? Detail, string? 
     public (DateTime Until, bool Known)? Limit { get; init; }
     /// <summary>The newest finished test run in the log. Its agent is filled in later.</summary>
     public CheckResult? Check { get; init; }
+    /// <summary>The loaded model, for a server on this PC.</summary>
+    public string? Model { get; init; }
     public string? Project => SessionLog.FolderName(Folder);
 }
 

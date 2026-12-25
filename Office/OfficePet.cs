@@ -13,9 +13,10 @@ public sealed partial class OfficePet(AnimalKind kind, Random random)
 
     private static readonly Place[] Places =
     [
-        new(new(120, 84, Facing.PlusX)), new(new(46, 80, Facing.PlusX)), new(new(92, 112, Facing.PlusY)), new(new(166, 58, Facing.PlusY)),
+        new(new(46, 58, Facing.PlusX)), new(new(108, 58, Facing.PlusX)), new(new(130, 118, Facing.PlusY)), new(new(150, 60, Facing.PlusY)),
         new(new(60, 109, Facing.MinusX), new(45, 109, Facing.PlusX), 9),
-        .. Enum.GetValues<AgentKind>().Select(a => OfficeLayout.Seat(a).X).Select((x, i) =>
+        // The writer's and the artist's things are not for sitting on.
+        .. OfficeLayout.Desks.Select(a => OfficeLayout.Seat(a).X).Select((x, i) =>
             new Place(new(x - 1, 48, Facing.MinusY), new(x - 1, 19, i == 1 ? Facing.PlusY : Facing.PlusX), SeatTop, (AgentKind)i)),
     ];
 
@@ -37,8 +38,8 @@ public sealed partial class OfficePet(AnimalKind kind, Random random)
     private bool Settled => Free && next is null && leap is null && path.Count == 0;
 
     /// <summary>Where a mini kneels to stroke the animal, or null while it is walking or out of reach.</summary>
-    public Spot? Beside(OfficeView view) => Settled && at.Up is null && at.Floor.Y != OfficeLayout.AisleY
-        ? new(at.Floor.X - 8, at.Floor.Y + 8, view.FlipY ? Facing.PlusY : Facing.PlusX) : null;
+    public Spot? Beside => Settled && at.Up is null && at.Floor.Y != OfficeLayout.AisleY
+        ? new(at.Floor.X - 8, at.Floor.Y + 8, Facing.PlusX) : null;
 
     /// <summary>Keeps the animal where it is for a while, because somebody is on the way to it.</summary>
     public void Stay(double seconds) => until = Math.Max(until, time + seconds);
@@ -48,7 +49,7 @@ public sealed partial class OfficePet(AnimalKind kind, Random random)
 
     /// <param name="taken">Whether an agent wants its desk.</param>
     /// <param name="free">Whether no mini stands in front of a spot.</param>
-    public void Advance(double seconds, OfficeView view, Func<AgentKind, bool> taken, Func<Spot, bool> free)
+    public void Advance(double seconds, Func<AgentKind, bool> taken, Func<Spot, bool> free)
     {
         time += seconds;
         if (leap is { } l)
@@ -83,10 +84,9 @@ public sealed partial class OfficePet(AnimalKind kind, Random random)
         if (shooed || time >= until) Leave(Pick());
         else Amuse();
 
-        // The screens are turned to the wall when the furniture is, and would hide the cat.
         Place Pick()
         {
-            var good = Mine.Where(p => p != at && p != next && (p.Desk is { } d ? !view.FlipY && !taken(d) : free(p.Up ?? p.Floor))).ToList();
+            var good = Mine.Where(p => p != at && p != next && (p.Desk is { } d ? !taken(d) : free(p.Up ?? p.Floor))).ToList();
             return good.Count > 0 ? good[random.Next(good.Count)] : Places[random.Next(4)];
         }
     }

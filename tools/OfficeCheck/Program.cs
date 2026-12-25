@@ -89,13 +89,12 @@ Check(State(false, null, 15, S(SessionPhase.Busy)) == AgentState.Busy, "live ses
 Check(State(false, null, 500, S(SessionPhase.Busy)) == AgentState.Absent, "stale session without a process");
 Check(State(false, true, 501) == AgentState.Busy && State(true, false, 502, S(SessionPhase.Busy)) == AgentState.Idle, "forced");
 
-// ---- Movement, in every corner
+// ---- Movement, on both sides of the screen
 var art = new OfficeArt([0xFFFFFFFF], 1, 1);
-foreach (var view in new OfficeView[] { new(false, false), new(true, false), new(false, true), new(true, true) })
+foreach (var view in new OfficeView[] { new(false), new(true) })
 {
     var sim = new OfficeSim();
-    sim.SetView(view);
-    double doorX = view.FlipY ? OfficeLayout.SizeX : 0;
+    sim.View = view;
     var before = new Dictionary<(AgentKind, bool), (double X, double Y)>();
     void Run(double seconds)
     {
@@ -108,7 +107,7 @@ foreach (var view in new OfficeView[] { new(false, false), new(true, false), new
                 {
                     double moved = Math.Abs(m.X - p.X) + Math.Abs(m.Y - p.Y);
                     if (moved > 3) Check(false, $"{view}: jump of {moved:0.0}");
-                    if ((p.X - doorX) * (m.X - doorX) < 0 && sim.Door < .7) Check(false, $"{view}: walked through a closed door");
+                    if (p.X * m.X < 0 && sim.Door < .7) Check(false, $"{view}: walked through a closed door");
                 }
                 before[(m.Agent, m.Extra)] = (m.X, m.Y);
                 if (m.Pose == MiniPose.Walk && m.Bubble is not null) Check(false, "bubble while walking");
@@ -119,12 +118,12 @@ foreach (var view in new OfficeView[] { new(false, false), new(true, false), new
     foreach (var a in Enum.GetValues<AgentKind>()) sim.SetStatus(a, new(AgentState.Busy, "editing files", "proj", 3));
     Run(12);
     foreach (var a in Enum.GetValues<AgentKind>())
-        Check(Main(a) is { Seated: true, Pose: MiniPose.Work, Badge: 2, Bubble: "editing files" }, $"{view}: {a} works");
-    Check(sim.Minis().Count(m => m is { Extra: true, Pose: MiniPose.Stand or MiniPose.Phone or MiniPose.Stretch, Bubble: null }) == 3, $"{view}: extras in the office");
+        Check(Main(a) is { Badge: 2, Bubble: "editing files" } m && m.Seated == (a != AgentKind.ComfyUI) && m.Pose == (a switch { AgentKind.Ollama => MiniPose.Type, AgentKind.ComfyUI => MiniPose.Paint, _ => MiniPose.Work }), $"{view}: {a} works");
+    Check(sim.Minis().Count(m => m is { Extra: true, Pose: MiniPose.Stand or MiniPose.Phone or MiniPose.Stretch, Bubble: null }) == 5, $"{view}: extras in the office");
     Check(sim.Door == 0, $"{view}: door closed again");
-    sim.SetView(view with { FlipY = !view.FlipY });
-    Check(sim.Minis().TrueForAll(m => m.Pose != MiniPose.Walk), $"{view}: nobody gets up when the office turns");
-    sim.SetView(view);
+    sim.View = new(!view.FlipX);
+    Check(sim.Minis().TrueForAll(m => m.Pose != MiniPose.Walk), $"{view}: nobody gets up when the picture is mirrored");
+    sim.View = view;
     sim.SetStatus(AgentKind.Claude, new(AgentState.Waiting));
     Check(Main(AgentKind.Claude) is { Pose: MiniPose.Wait, Bubble: "?" }, $"{view}: waits");
     sim.SetStatus(AgentKind.Claude, new(AgentState.Done));
@@ -135,8 +134,8 @@ foreach (var view in new OfficeView[] { new(false, false), new(true, false), new
     // Changes of mind in mid-walk, including turning the office round.
     sim.SetStatus(AgentKind.Claude, new(AgentState.Absent));
     Run(1);
-    sim.SetView(view with { FlipY = !view.FlipY });
-    sim.SetView(view);
+    sim.View = new(!view.FlipX);
+    sim.View = view;
     sim.SetStatus(AgentKind.Claude, new(AgentState.Busy));
     Run(12);
     Check(Main(AgentKind.Claude) is { Seated: true, Bubble: "working" }, $"{view}: comes back");
@@ -277,7 +276,7 @@ string Hook(string name, object? more = null, string id = "s1")
 }
 
 // ---- Hook files
-foreach (var agent in Enum.GetValues<AgentKind>())
+foreach (var agent in HookConfig.Agents)
 {
     const string Mine = """{ "model": "x", "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "say ü & <done>" } ] } ] } }""";
     string added = HookConfig.Edit(Mine, agent, @"C:\Users\me\AppData\Local\AgentDesk\agentdesk-hook.cmd");
@@ -474,13 +473,13 @@ foreach (string broken in new[] { "{ // comment\n}", "[]", """{"hooks":[]}""" })
 int seeds = args.Length > 0 ? int.Parse(args[0]) : 3;
 foreach (int seed in Enumerable.Range(1, seeds))
 foreach (var animal in Enum.GetValues<AnimalKind>())
-foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
+foreach (var view in new OfficeView[] { new(false) })
 {
     var sim = new OfficeSim(seed) { Pet = animal };
-    sim.SetView(view);
-    (double X0, double Y0, double X1, double Y1, string Name)[] furniture = [(4, 90, 16, 136, "sofa"), (37, 102, 53, 124, "table"), (130, 121, 164, 135, "kitchen"),
-        (22, 3, 66, 26, "desk 1"), (74, 3, 118, 26, "desk 2"), (126, 3, 170, 26, "desk 3")];
-    foreach (var a in Enum.GetValues<AgentKind>()) sim.SetStatus(a, new(AgentState.Idle, null, "proj", 2));
+    sim.View = view;
+    (double X0, double Y0, double X1, double Y1, string Name)[] furniture = [(4, 90, 16, 136, "sofa"), (37, 102, 53, 124, "table"), (1, 139, 15, 163, "kitchen"),
+        (174, 3, 200, 25, "writing desk"), (203, 1, 219, 9, "bookcase"), (205, 28, 211, 34, "wastebasket"), (192, 113, 198, 135, "easel"), (22, 3, 66, 26, "desk 1"), (74, 3, 118, 26, "desk 2"), (126, 3, 170, 26, "desk 3")];
+    foreach (var a in Enum.GetValues<AgentKind>()) sim.SetStatus(a, new(AgentState.Idle, null, "proj", LocalStudio.Covers(a) ? 1 : 2));
     var seen = new HashSet<(MiniPose, bool)>();
     var clash = new HashSet<string>();
     var cats = new HashSet<(AnimalPose, bool)>();
@@ -519,7 +518,8 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
     }
     Check(clash.Count == 0, $"{view} seed {seed}: {string.Join(", ", clash)}");
     foreach (var want in new[] { (MiniPose.Stand, false), (MiniPose.Phone, false), (MiniPose.Phone, true), (MiniPose.Sit, true), (MiniPose.Coffee, false), (MiniPose.Stretch, false), (MiniPose.Gaze, false), (MiniPose.Sleep, true), (MiniPose.Game, true),
-        (MiniPose.Dance, false), (MiniPose.Juggle, false), (MiniPose.Guitar, true), (MiniPose.Water, false), (MiniPose.Duel, false), (MiniPose.Ball, false), (MiniPose.HighFive, false), (MiniPose.Pet, false) })
+        (MiniPose.Dance, false), (MiniPose.Juggle, false), (MiniPose.Guitar, true), (MiniPose.Water, false), (MiniPose.Duel, false), (MiniPose.Ball, false), (MiniPose.HighFive, false), (MiniPose.Pet, false),
+        (MiniPose.Notes, true), (MiniPose.Recite, false), (MiniPose.Sketch, false), (MiniPose.Snap, false), (MiniPose.Frame, false) })
         Check(seen.Contains(want), $"{view} seed {seed}: never saw {want}");
     foreach (var pose in new[] { MiniPose.Treat, MiniPose.Throw }) Check(seen.Contains((pose, false)) == (animal == AnimalKind.Dog), $"{view} seed {seed}: {pose} with the {animal}");
     foreach (var pose in Enum.GetValues<AnimalPose>().Where(p => p > AnimalPose.Sleep)) Check(cats.Contains((pose, false)) == (animal == AnimalKind.Dog), $"{view} seed {seed}: {animal} and {pose}");
@@ -586,6 +586,84 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
     Check(walks > 0, "somebody walks the dog");
 }
 
+// ---- Ollama and ComfyUI
+{
+    Check(OllamaReader.Port(null) == 11434 && OllamaReader.Port("0.0.0.0") == 11434 && OllamaReader.Port("127.0.0.1:5000") == 5000 && OllamaReader.Port("http://localhost:1234/") == 1234
+        && OllamaReader.Port(":8080") == 8080 && OllamaReader.Port("::1") == 11434 && OllamaReader.Port("[::1]:99") == 99 && OllamaReader.Port("x:abc") == 11434, "ollama: port");
+    var desktop = new DesktopState(new Dictionary<int, (int, string)>
+    {
+        [1] = (0, "explorer.exe"), [2] = (1, "ollama app.exe"), [3] = (2, "ollama.exe"), [4] = (3, "llama-server.exe"), [5] = (3, "ollama.exe"), [6] = (1, "cmd.exe"), [7] = (6, "ollama.exe"), [8] = (3, "conhost.exe"),
+    }, []);
+    Check(OllamaReader.Runners(desktop).Order().SequenceEqual([4, 5]), "ollama: only the server's own model processes count");
+
+    var t = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+    string Page(double minutes, string name = "hf.co/me/llama3.2:latest") => JsonSerializer.Serialize(new { models = new[] { new { name, expires_at = t.AddMinutes(minutes).ToString("o") } } });
+    const string Empty = """{"models":[]}""";
+    HashSet<int> one = [4], none = [];
+    TimeSpan Cpu(double s) => TimeSpan.FromSeconds(s);
+    var reader = new OllamaReader();
+    Check(reader.Read("<html>", default, none, t) is null && reader.Read("""{"error":"x"}""", default, none, t) is null, "ollama: another server on the port");
+    Check(reader.Read(Empty, default, none, t) is { Phase: SessionPhase.Idle, Model: null }, "ollama: nothing loaded");
+    Check(reader.Read(Empty, Cpu(1), one, t.AddSeconds(2)) is { Phase: SessionPhase.Busy, Detail: "loading model" }, "ollama: loads a model");
+    Check(reader.Read(Page(5), Cpu(2), one, t.AddSeconds(4)) is { Phase: SessionPhase.Busy, Detail: "writing", Model: "llama3.2" }, "ollama: writes");
+    Check(reader.Read(Page(5), Cpu(2.01), one, t.AddSeconds(8)) is { Phase: SessionPhase.Finished, Started: null }, "ollama: finished");
+    Check(reader.Read(Page(5), Cpu(2.02), one, t.AddSeconds(10)) is { Phase: SessionPhase.Finished }, "ollama: a loaded model at rest is not work");
+    Check(reader.Read(Page(7), Cpu(2.03), one, t.AddSeconds(12)) is { Phase: SessionPhase.Busy }, "ollama: a short answer between two looks");
+    var docker = new OllamaReader();
+    docker.Read(Page(5), default, none, t);
+    Check(docker.Read(Page(5.03), default, none, t.AddSeconds(2)) is { Phase: SessionPhase.Busy }, "ollama: works without a process to look at");
+
+    string Queue(params string[] nodes) => JsonSerializer.Serialize(new { queue_running = new object[] { new object[] { 3, "id", nodes.Select((n, i) => (n, i)).ToDictionary(p => p.i.ToString(), p => new { class_type = p.n, inputs = new { text = "SaveVideo secret prompt" } }), new { }, new[] { "9" } } }, queue_pending = Array.Empty<object>() });
+    foreach (var (nodes, want) in new (string[], string)[]
+    {
+        (["CheckpointLoaderSimple", "CLIPTextEncode", "KSampler", "VAEDecode", "SaveImage"], ComfyReader.Painting),
+        (["LoadImage", "VAEEncode", "KSampler", "SaveImage"], ComfyReader.Retouching),
+        (["VAEEncodeForInpaint", "PreviewImage"], ComfyReader.Retouching),
+        (["EmptyHunyuanLatentVideo", "KSampler", "SaveImage"], ComfyReader.Painting),
+        (["LoadImage", "WanImageToVideo", "KSampler", "CreateVideo", "SaveVideo"], ComfyReader.Filming),
+        (["EmptyLTXVLatentVideo", "SaveAnimatedWEBP"], ComfyReader.Filming),
+        (["VHS_LoadVideo", "KSampler", "VHS_VideoCombine", "PreviewImage"], ComfyReader.Cutting),
+        (["LoadVideo", "GetVideoComponents", "SaveVideo"], ComfyReader.Cutting),
+        (["EmptyLatentAudio", "SaveAudio"], ComfyReader.Sound),
+    })
+        Check(ComfyReader.Describe(ComfyReader.Nodes(Queue(nodes))) == want, $"comfyui: {string.Join(' ', nodes)} is {want}");
+    Check(ComfyReader.Nodes("[1").Count == 0 && ComfyReader.Nodes("""{"queue_running":[[1,"x"],3]}""").Count == 0, "comfyui: odd answers");
+    Check(ComfyReader.Remaining("""{"exec_info":{"queue_remaining":2}}""") == 2 && ComfyReader.Remaining("""{"models":[]}""") is null && ComfyReader.Remaining("hi") is null, "comfyui: status page");
+
+    // Through real requests, from start to finish.
+    var web = new FakeWeb();
+    bool app = false;
+    using var studio = new LocalStudio(() => app ? new DesktopState(new Dictionary<int, (int, string)> { [9] = (1, "ComfyUI.exe") }, []) : desktop, _ => null, web);
+    Check(await studio.AskOllama() is null && await studio.AskComfy() is null, "studio: nothing is running");
+    Check(web.Asked.TrueForAll(u => u.StartsWith("http://127.0.0.1:")) && !web.Asked.Exists(u => u.Contains(":8000")), "studio: only this PC, and only the usual ports");
+    web.Pages["http://127.0.0.1:11434/api/ps"] = Page(5);
+    Check(await studio.AskOllama() is { Model: "llama3.2" }, "studio: finds ollama");
+    web.Pages["http://127.0.0.1:8188/prompt"] = """{"exec_info":{"queue_remaining":0}}""";
+    Check(await studio.AskComfy() is { Phase: SessionPhase.Idle }, "studio: finds comfyui");
+    web.Pages["http://127.0.0.1:8188/prompt"] = """{"exec_info":{"queue_remaining":1}}""";
+    web.Pages["http://127.0.0.1:8188/queue"] = Queue("LoadImage", "SaveImage");
+    var job = await studio.AskComfy();
+    Check(job is { Phase: SessionPhase.Busy, Detail: ComfyReader.Retouching }, "studio: comfyui edits a picture");
+    web.Pages["http://127.0.0.1:8188/prompt"] = """{"exec_info":{"queue_remaining":0}}""";
+    var follow = new StatusTracker();
+    Check(follow.Update(AgentKind.ComfyUI, true, false, [job!], null, t) is { State: AgentState.Busy, Detail: ComfyReader.Retouching, Sessions: 1 }, "studio: busy");
+    Check(follow.Update(AgentKind.ComfyUI, true, false, [(await studio.AskComfy())!], null, t.AddSeconds(2)) is { State: AgentState.Done }, "studio: done");
+    Check(follow.Update(AgentKind.ComfyUI, true, false, [(await studio.AskComfy())!], null, t.AddSeconds(20)) is { State: AgentState.Idle }, "studio: idle again");
+    Check(follow.Update(AgentKind.ComfyUI, false, false, [], null, t.AddSeconds(25)) is { State: AgentState.Absent }, "studio: gone");
+    web.Pages.Clear();
+    app = true;
+    web.Pages["http://127.0.0.1:8000/prompt"] = """{"exec_info":{"queue_remaining":0}}""";
+    Check(await studio.AskComfy() is not null && await studio.AskComfy() is not null, "studio: the desktop app's port");
+
+    var sim = new OfficeSim(3);
+    foreach (var (detail, pose) in new[] { (ComfyReader.Painting, MiniPose.Paint), (ComfyReader.Retouching, MiniPose.Retouch), (ComfyReader.Filming, MiniPose.Film), (ComfyReader.Cutting, MiniPose.Film) })
+    {
+        sim.SetStatus(AgentKind.ComfyUI, new(AgentState.Busy, detail));
+        for (int i = 0; i < 120; i++) sim.Advance(.1);
+        Check(sim.Minis()[0].Pose == pose && sim.Minis()[0].Bubble == detail, $"comfyui: {detail} is {pose}");
+    }
+}
+
 // ---- Reactions
 {
     var sim = new OfficeSim();
@@ -602,3 +680,19 @@ foreach (var view in new OfficeView[] { new(false, false), new(false, true) })
 
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+/// <summary>Answers from a list of pages. Any other address refuses the connection.</summary>
+sealed class FakeWeb : HttpMessageHandler
+{
+    public readonly Dictionary<string, string> Pages = [];
+    public readonly List<string> Asked = [];
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        string url = request.RequestUri!.ToString();
+        Asked.Add(url);
+        return Pages.TryGetValue(url, out var page) && request.Method == HttpMethod.Get
+            ? Task.FromResult(new HttpResponseMessage { Content = new StringContent(page) })
+            : Task.FromException<HttpResponseMessage>(new HttpRequestException("refused"));
+    }
+}

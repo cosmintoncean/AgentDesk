@@ -13,6 +13,8 @@ internal sealed class OfficeSettings
 
     public double? Left { get; set; }
     public double? Top { get; set; }
+    /// <summary>Height of the office when its place was saved. It was 440 before this was stored.</summary>
+    public double Tall { get; set; } = 440;
     /// <summary>Secret that hook reports must carry.</summary>
     public string HookToken { get; set; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
     public bool Approvals { get; set; } = true;
@@ -20,6 +22,9 @@ internal sealed class OfficeSettings
     public bool Decorations { get; set; } = true;
     /// <summary>The office animal, or null for none.</summary>
     public Art.AnimalKind? Pet { get; set; } = Art.AnimalKind.Cat;
+    /// <summary>Whether the AI servers on this PC come to the office.</summary>
+    public bool Ollama { get; set; } = true;
+    public bool ComfyUI { get; set; } = true;
     public bool WatchCi { get; set; }
     /// <summary>ntfy topic address for phone alerts. null is off.</summary>
     public string? PhoneAddress { get; set; }

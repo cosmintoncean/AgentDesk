@@ -17,6 +17,9 @@ public static class HookConfig
     private static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Request path that identifies the sender. The secret keeps web pages and other users out.</summary>
+    /// <summary>The agents that have hooks.</summary>
+    public static readonly AgentKind[] Agents = [AgentKind.Codex, AgentKind.Claude, AgentKind.Grok];
+
     public static string Address(string token, AgentKind agent) => $"/agentdesk/{token}/{Name(agent)}";
 
     // Grok loads Claude's hooks as well. With the same command in both files, the reports are at least identical.

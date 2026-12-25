@@ -68,32 +68,25 @@ public sealed partial class OfficeArt
             uint c = ink[(h - 1 - up) * w + (view.FlipX ? w - 1 - across : across)];
             return c != 0 ? c : up + across > w ? 0xFFF7F8FC : 0xFFEDEFF6;
         }, .5f);
-        Box(0, BoardY0 + 4, BoardZ0 - 2, 3, BoardY1 - 4, BoardZ0, 0xFFB9BCCB, true);
+        Box(0, BoardY0 + 4, BoardZ0 - 2, 3, BoardY1 - 4, BoardZ0, 0xFFB9BCCB);
         hitId = 0;
     }
 
     // ---- Nameplates ---------------------------------------------------------------------------------------
 
-    /// <summary>Project name at a desk: on a small stand beside the stool, or on the desk's back when that faces the viewer.</summary>
+    /// <summary>Project name on a small stand beside the stool.</summary>
     private void Nameplate(AgentKind agent, string project)
     {
-        int c = OfficeLayout.StationX(agent);
-        int room = view.FlipY ? 40 : 33, x0 = view.FlipY ? c - 20 : c - 42;
+        const int room = 33, y = 46, z = 2;
         string text = TinyFont.Clip(project, room - 4);
-        int w = TinyFont.Measure(text) + 4;
-        x0 += view.FlipY ? (room - w) / 2 : room - w;
-        double y = view.FlipY ? 3 : 46;
+        int w = TinyFont.Measure(text) + 4, x0 = OfficeLayout.StationX(agent) - 42 + room - w;
         var ink = new bool[w * 9];
         TinyFont.Draw(text, 2, 2, (px, py) => { if (px < w) ink[py * w + px] = true; });
         uint tint = Palette.Of(agent).Accent;
-        int z = view.FlipY ? 1 : 2;
-        if (!view.FlipY)
-        {
-            Box(x0, y - 1, z, x0 + w, y, z + 9, 0xFF3A3760);
-            Box(x0 + 2, y - 1, 0, x0 + 4, y, z, Steel);
-            Box(x0 + w - 4, y - 1, 0, x0 + w - 2, y, z, Steel);
-        }
-        PanelY(x0, x0 + w, y, !view.FlipY, z, z + 9, (across, up) =>
+        Box(x0, y - 1, z, x0 + w, y, z + 9, 0xFF3A3760);
+        Box(x0 + 2, y - 1, 0, x0 + 4, y, z, Steel);
+        Box(x0 + w - 4, y - 1, 0, x0 + w - 2, y, z, Steel);
+        PanelY(x0, x0 + w, y, z, z + 9, (across, up) =>
         {
             across = Math.Clamp(across, 0, w - 1);
             if (up == 0) return tint;
@@ -105,16 +98,16 @@ public sealed partial class OfficeArt
 
     private void SeasonalFurniture()
     {
-        if (ambience.Season == Season.Winter) Tree(170, 128);
-        else Plant(172, 130, .8);
-        if (ambience.Season == Season.Halloween) { Pumpkin(174, 34, 6); Pumpkin(174, 44, 4); }
+        if (ambience.Season == Season.Winter) Tree(180, 150);
+        else Plant(180, 152, .8);
+        if (ambience.Season == Season.Halloween) { Pumpkin(160, 152, 6); Pumpkin(150, 156, 4); }
     }
 
     private void Tree(int x, int y)
     {
         Shadow(x, y, 9, 9, true);
         Box(x - 4, y - 4, 0, x + 4, y + 4, 6, 0xFFB5523F);
-        var (tx, ty) = Turn(x, y);
+        var (tx, ty) = (x, y);
         double cx = OriginX + tx - ty, ground = OriginY + (tx + ty) / 2;
         for (int up = 6; up < 40; up++)
         {
@@ -138,7 +131,7 @@ public sealed partial class OfficeArt
     private void Pumpkin(int x, int y, int r)
     {
         Shadow(x, y, r, r, true);
-        var (tx, ty) = Turn(x, y);
+        var (tx, ty) = (x, y);
         double cx = OriginX + tx - ty, cy = OriginY + (tx + ty) / 2 - r * .75;
         for (int dy = -r; dy <= r; dy++)
             for (int dx = -r - 1; dx <= r + 1; dx++)

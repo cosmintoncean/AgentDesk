@@ -65,7 +65,7 @@ public sealed partial class OfficeArt
         }
     }
 
-    private bool WaterHigh(Mini m) => Turn(m.Facing) is Facing.MinusX or Facing.MinusY;
+    private bool WaterHigh(Mini m) => m.Facing is Facing.MinusX or Facing.MinusY;
 
     private void Headphones(int top, uint tint)
     {

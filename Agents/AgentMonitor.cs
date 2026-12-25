@@ -3,7 +3,7 @@ using AgentDesk.Art;
 namespace AgentDesk.Agents;
 
 /// <summary>Polls processes and session logs. Call from one background thread at a time.</summary>
-public sealed class AgentMonitor(HookBoard hooks, Func<DesktopState> look)
+public sealed class AgentMonitor(HookBoard hooks, Func<DesktopState> look, LocalStudio? studio = null)
 {
     private readonly SessionFolder claude = SessionFolder.Claude(), codex = SessionFolder.Codex();
     private readonly StatusTracker tracker = new();
@@ -18,6 +18,12 @@ public sealed class AgentMonitor(HookBoard hooks, Func<DesktopState> look)
         var result = new Dictionary<AgentKind, AgentStatus>();
         foreach (var agent in Enum.GetValues<AgentKind>())
         {
+            if (LocalStudio.Covers(agent))
+            {
+                var made = studio?[agent];
+                result[agent] = tracker.Update(agent, made is not null, false, made is null ? [] : [made], forced.GetValueOrDefault(agent), now);
+                continue;
+            }
             // Grok's log format is not documented, so without hooks it is only ever absent or idle.
             IReadOnlyList<SessionReading> logs = agent switch
             {
