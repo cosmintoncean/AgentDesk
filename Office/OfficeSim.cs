@@ -33,7 +33,7 @@ public sealed class OfficeSim(int? seed = null)
 
     private enum Place { Outside, Lounge, Seat }
 
-    private enum Pastime { Stand, Sofa, SofaPhone, Nap, Coffee, Window, Board, Chat, Phone, Stretch, Dance, Juggle, Guitar, Water, Pet, Treat, Fetch, Walkies, Duel, Ball, HighFive }
+    private enum Pastime { Stand, Sofa, SofaPhone, Nap, Coffee, Window, Board, Chat, Phone, Stretch, Dance, Juggle, Guitar, Water, Pet, Treat, Fetch, Walkies, Duel, Ball, HighFive, Read, Notes, Recite, Sketch, Snap, Frame }
 
     private const double NapAfter = 600, LimitTurn = 40;
     private readonly Random random = seed is { } s ? new(s) : new();
@@ -44,7 +44,8 @@ public sealed class OfficeSim(int? seed = null)
     private double time;
     private OfficePet? pet;
 
-    public OfficeView View { get; private set; }
+    /// <summary>Only for the picture: the layout stays the same.</summary>
+    public OfficeView View { get; set; }
     public double Door { get; private set; }
     /// <summary>The cat or dog as it looks now, or null without one.</summary>
     public Animal? Animal => pet?.Look(actors.Exists(a => a.Arrived && a.Pastime == Pastime.Guitar));
@@ -57,22 +58,6 @@ public sealed class OfficeSim(int? seed = null)
     /// <summary>The user strokes the animal.</summary>
     public void StrokePet() => pet?.Click();
     public int Tick => (int)(time / TickLength);
-
-    /// <summary>Changes the corner view. The wall door is then at the other end of the layout, so routes through it are redone.</summary>
-    public void SetView(OfficeView view)
-    {
-        bool doorMoved = view.FlipY != View.FlipY;
-        View = view;
-        if (!doorMoved) return;
-        foreach (var a in actors)
-        {
-            bool outside = a.X is < 0 or > OfficeLayout.SizeX;
-            if (outside) PutAt(a, OfficeLayout.Outside(view));
-            // Everyone else keeps their place, which turns with the furniture.
-            // Windows and the whiteboard stay on their walls, so whoever was looking at one goes back.
-            if (outside || a.Goal == Place.Outside || a.Pastime is Pastime.Window or Pastime.Board or Pastime.Pet or Pastime.Treat or Pastime.Fetch or Pastime.Walkies || a.Partner is not null) Send(a, a.Goal);
-        }
-    }
 
     public void SetStatus(AgentKind agent, AgentStatus status)
     {
@@ -97,9 +82,9 @@ public sealed class OfficeSim(int? seed = null)
         {
             if (goal == Place.Outside) return;
             actor = new Actor(agent, extra);
-            PutAt(actor, OfficeLayout.Outside(View));
+            PutAt(actor, OfficeLayout.Outside);
             actors.Add(actor);
-            pet?.Greet(View);
+            pet?.Greet();
         }
         else if (actor.Goal == goal) return;
         Send(actor, goal);
@@ -114,7 +99,7 @@ public sealed class OfficeSim(int? seed = null)
         a.Partner = null;
         var to = goal switch
         {
-            Place.Outside => OfficeLayout.Outside(View),
+            Place.Outside => OfficeLayout.Outside,
             Place.Lounge => OfficeLayout.Idle(a.Agent, a.Extra),
             _ => OfficeLayout.Seat(a.Agent),
         };
@@ -186,7 +171,7 @@ public sealed class OfficeSim(int? seed = null)
                 a.Lead = true;
                 double x = a.Target.X;
                 // Up and down the aisle, clear of both doors.
-                a.Path = [new(x, OfficeLayout.AisleY, Facing.MinusY), new(148, OfficeLayout.AisleY, Facing.PlusX), new(38, OfficeLayout.AisleY, Facing.MinusX),
+                a.Path = [new(x, OfficeLayout.AisleY, Facing.MinusY), new(180, OfficeLayout.AisleY, Facing.PlusX), new(38, OfficeLayout.AisleY, Facing.MinusX),
                     new(x, OfficeLayout.AisleY, Facing.PlusX), a.Target];
                 pet!.Lead(a.Target);
                 return true;
@@ -206,6 +191,7 @@ public sealed class OfficeSim(int? seed = null)
         a.Until = time + a.Pastime switch
         {
             Pastime.Stretch => 3,
+            Pastime.Recite or Pastime.Snap or Pastime.Frame => 10 + random.Next(6),
             Pastime.Dance or Pastime.Juggle => 14,
             Pastime.Water or Pastime.Pet => 9,
             Pastime.Treat => 6,
@@ -222,26 +208,33 @@ public sealed class OfficeSim(int? seed = null)
     }
 
     /// <summary>Whether the animal sits right in front of this mini.</summary>
-    private bool Beside(Actor a) => pet?.Beside(View) is { } spot && spot == a.Target;
+    private bool Beside(Actor a) => pet?.Beside is { } spot && spot == a.Target;
 
     private void Next(Actor a)
     {
         // The second session's mini keeps its own spot, so that two of a kind stay easy to tell apart.
         if (a.Extra) { Begin(a, Pick(Pastime.Stand, Pastime.Phone, Pastime.Stretch), a.Target); return; }
-        if (time - a.IdleSince > NapAfter && random.Next(2) == 0 && FreeSofa(a) is { } bed) { Begin(a, Pastime.Nap, bed); return; }
+        if (time - a.IdleSince > NapAfter && random.Next(5) == 0 && FreeSofa(a) is { } bed) { Begin(a, Pastime.Nap, bed); return; }
         // Something to do and a moment of standing about take turns.
         if (a.Pastime != Pastime.Stand && random.Next(3) == 0) { Begin(a, Pastime.Stand, OfficeLayout.Idle(a.Agent)); return; }
+        // Nobody is ever quite off duty in the arts.
+        if (LocalStudio.Covers(a.Agent) && random.Next(2) == 0)
+        {
+            var hobby = a.Agent == AgentKind.Ollama ? Pick(Pastime.Read, Pastime.Notes, Pastime.Recite) : Pick(Pastime.Sketch, Pastime.Snap, Pastime.Frame);
+            Begin(a, hobby, hobby is Pastime.Read or Pastime.Notes && FreeSofa(a) is { } seat ? seat : OfficeLayout.Idle(a.Agent));
+            return;
+        }
         var next = Pick(Pastime.Sofa, Pastime.SofaPhone, Pastime.Coffee, Pastime.Window, Pastime.Board, Pastime.Chat, Pastime.Phone, Pastime.Stretch,
             Pastime.Dance, Pastime.Juggle, Pastime.Guitar, Pastime.Water, Pastime.Pet, Pastime.Duel, Pastime.Ball,
             // Twice, because it often takes two tries to find a friend with time.
             Pastime.Chat, Pastime.Duel, Pastime.Ball);
         // An animal within reach is hard to walk past.
-        if (random.Next(5) < (Pet == AnimalKind.Dog ? 2 : 1) && pet?.Beside(View) is { } beside && Free(a, beside))
+        if (random.Next(5) < (Pet == AnimalKind.Dog ? 2 : 1) && pet?.Beside is { } beside && Free(a, beside))
             next = Pet == AnimalKind.Dog ? Pick(Pastime.Pet, Pastime.Treat, Pastime.Fetch, Pastime.Walkies) : Pastime.Pet;
         if (next is Pastime.Chat or Pastime.Duel or Pastime.Ball)
         {
             var friend = actors.Find(b => b != a && !b.Extra && b.Goal == Place.Lounge && b.Arrived && b.Pastime != Pastime.Nap && b.Partner is null);
-            Spot one = OfficeLayout.Chat(View, false), two = OfficeLayout.Chat(View, true);
+            Spot one = OfficeLayout.Chat(false), two = OfficeLayout.Chat(true);
             if (friend is null || actors.Exists(b => b != a && b != friend && (Near(b.Target, one) || Near(b.Target, two)))) next = Pastime.Phone;
             else
             {
@@ -257,10 +250,10 @@ public sealed class OfficeSim(int? seed = null)
             Pastime.Sofa or Pastime.SofaPhone or Pastime.Guitar => FreeSofa(a),
             Pastime.Coffee => OfficeLayout.Coffee,
             // A nameplate stands in the way while its owner is at the desk.
-            Pastime.Window => View.FlipY || !AtDesk(second ? AgentKind.Grok : AgentKind.Claude) ? OfficeLayout.Window(View, second) : null,
-            Pastime.Water => View.FlipY || !AtDesk(AgentKind.Codex) ? OfficeLayout.Plant : null,
-            Pastime.Pet or Pastime.Treat or Pastime.Fetch or Pastime.Walkies => pet?.Beside(View),
-            Pastime.Board => View.FlipY || !AtDesk(AgentKind.Codex) ? OfficeLayout.Whiteboard(View) : null,
+            Pastime.Window => !AtDesk(second ? AgentKind.Grok : AgentKind.Claude) ? OfficeLayout.Window(second) : null,
+            Pastime.Water => !AtDesk(AgentKind.Codex) ? OfficeLayout.Plant : null,
+            Pastime.Pet or Pastime.Treat or Pastime.Fetch or Pastime.Walkies => pet?.Beside,
+            Pastime.Board => !AtDesk(AgentKind.Codex) ? OfficeLayout.Whiteboard : null,
             _ => null,
         };
         if (spot is { } go && Free(a, go))
@@ -303,6 +296,12 @@ public sealed class OfficeSim(int? seed = null)
         Pastime.Coffee => MiniPose.Coffee,
         Pastime.Window or Pastime.Board => MiniPose.Gaze,
         Pastime.Stretch => MiniPose.Stretch,
+        Pastime.Read => MiniPose.Read,
+        Pastime.Notes => MiniPose.Notes,
+        Pastime.Recite => MiniPose.Recite,
+        Pastime.Sketch => MiniPose.Sketch,
+        Pastime.Snap => MiniPose.Snap,
+        Pastime.Frame => MiniPose.Frame,
         Pastime.Dance => MiniPose.Dance,
         Pastime.Juggle => MiniPose.Juggle,
         Pastime.Guitar => MiniPose.Guitar,
@@ -334,23 +333,21 @@ public sealed class OfficeSim(int? seed = null)
         // Whoever is called away from a walk lets go of the leash.
         if (actors.Find(a => a is { Pastime: Pastime.Walkies, Lead: true, Goal: Place.Lounge }) is { } walker) pet?.Lead(new(walker.X, walker.Y, walker.Facing));
         else pet?.Release();
-        pet?.Advance(seconds, View, AtDesk, OpenFloor);
+        pet?.Advance(seconds, AtDesk, OpenFloor);
         actors.RemoveAll(a => a.Arrived && a.Goal == Place.Outside);
 
-        double doorX = View.FlipY ? OfficeLayout.SizeX : 0;
-        bool open = actors.Exists(a => Math.Abs(a.X - doorX) < DoorReach && Math.Abs(a.Y - OfficeLayout.AisleY) < 12 && !a.Arrived);
+        bool open = actors.Exists(a => Math.Abs(a.X) < DoorReach && Math.Abs(a.Y - OfficeLayout.AisleY) < 12 && !a.Arrived);
         Door = Math.Clamp(Door + (open ? 1 : -1) * seconds * DoorSpeed, 0, 1);
     }
 
     private void Walk(Actor a, double left)
     {
-        double doorX = View.FlipY ? OfficeLayout.SizeX : 0;
         while (left > 0 && a.Path.Count > 0)
         {
             var next = a.Path[0];
             double dx = next.X - a.X, dy = next.Y - a.Y, far = Math.Abs(dx) + Math.Abs(dy);
             // Wait at the threshold until the door is open.
-            if (Door < 0.7 && dx != 0 && (doorX - a.X) * Math.Sign(dx) is >= 0 and < 14) return;
+            if (Door < 0.7 && dx != 0 && -a.X * Math.Sign(dx) is >= 0 and < 14) return;
             if (far <= left)
             {
                 (a.X, a.Y) = (next.X, next.Y);
@@ -376,15 +373,20 @@ public sealed class OfficeSim(int? seed = null)
             AgentState.Waiting => MiniPose.Wait,
             AgentState.Done => MiniPose.Done,
             AgentState.Limited => Limited(a),
-            _ => MiniPose.Work,
+            _ => a.Agent switch
+            {
+                AgentKind.Ollama => MiniPose.Type,
+                AgentKind.ComfyUI => status.Detail switch { ComfyReader.Retouching => MiniPose.Retouch, ComfyReader.Filming or ComfyReader.Cutting => MiniPose.Film, _ => MiniPose.Paint },
+                _ => MiniPose.Work,
+            },
         };
         // A question for the user always comes first.
         CheckResult? check = !a.Extra && a.Arrived && status.State != AgentState.Waiting && moods.TryGetValue(a.Agent, out var mood) && time < mood.Until ? mood.Check : null;
         int beat = (int)((time - a.Began) / TickLength), round = beat / OfficeArt.DuelRound;
         return new Mini(a.Agent, a.X, a.Y, a.Facing, pose)
         {
-            Seated = seated,
-            Couch = a.Arrived && a.Goal == Place.Lounge && a.Pastime is (Pastime.Sofa or Pastime.SofaPhone or Pastime.Nap or Pastime.Guitar),
+            Seated = seated && a.Agent != AgentKind.ComfyUI,
+            Couch = a.Arrived && a.Goal == Place.Lounge && a.Pastime is (Pastime.Sofa or Pastime.SofaPhone or Pastime.Nap or Pastime.Guitar or Pastime.Read or Pastime.Notes) && a.Target.X < 24,
             Extra = a.Extra,
             Blink = (time + i * 1.7) % 4.3 < 0.13,
             Talk = seated && (time + i * 2.3) % 9 < 2 || a.Arrived && a.Until is not null && a.Pastime == Pastime.Chat && ((int)(time / 2) + (int)a.Agent) % 2 == 0,

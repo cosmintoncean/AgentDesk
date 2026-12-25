@@ -23,7 +23,7 @@ public partial class App : System.Windows.Application
         if (e.Args.Contains("--disconnect"))
         {
             // Run by the uninstaller, so that no agent is left with hooks that lead nowhere.
-            foreach (var agent in Enum.GetValues<AgentKind>()) HookConfig.Apply(agent, null);
+            foreach (var agent in HookConfig.Agents) HookConfig.Apply(agent, null);
             Shutdown();
             return;
         }

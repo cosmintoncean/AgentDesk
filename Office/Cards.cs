@@ -17,7 +17,7 @@ internal static class Cards
     public static readonly Brush Paper = Solid(0xFF242240), Line = Solid(0xFF4B4776), Ink = Solid(0xFFF4F1FA), Soft = Solid(0xFFB4AFD0),
         Good = Solid(0xFF6FD79A), Bad = Solid(0xFFFF8296), Field = Solid(0xFF17152B);
 
-    public static Brush Tint(AgentKind agent) => Solid(agent switch { AgentKind.Codex => 0xFF5AA9FF, AgentKind.Claude => 0xFFFF9558, _ => 0xFFC4C8DA });
+    public static Brush Tint(AgentKind agent) => Solid(agent switch { AgentKind.Codex => 0xFF5AA9FF, AgentKind.Claude => 0xFFFF9558, AgentKind.Ollama => 0xFF6FD8AE, AgentKind.ComfyUI => 0xFFFF7DB8, _ => 0xFFC4C8DA });
 
     private static Brush Solid(uint c)
     {
@@ -59,6 +59,7 @@ internal static class Cards
         panel.Children.Add(title);
         if (status.Detail is { } detail) Row(status.State == AgentState.Waiting ? "Reason" : "Doing", detail);
         if (status.Project is { } project) Row("Project", project);
+        if (status.Model is { } model) Row("Model", model);
         if (status.Cloud) Row("Runs", "in the cloud");
         if (branch is not null) Row("Branch", branch);
         if (status.TaskSince is { } since) Row("This task", Duration(now - since));

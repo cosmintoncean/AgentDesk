@@ -18,7 +18,7 @@ Mini[] busy = [Seat(Codex, MiniPose.Work, "editing files"), Seat(Claude, MiniPos
 Mini[] idle = [Idle(Codex, "agentdesk") with { Badge = 2 }, Idle(Claude, "idle"), Idle(Grok, "my-website")];
 Mini[] full = [Seat(Codex, MiniPose.Wait, "permission"), Seat(Claude, MiniPose.Work, "running command") with { Badge = 1 }, Idle(Grok, "idle"),
     Idle(Codex, "", true), Idle(Claude, "", true), Idle(Grok, "", true)];
-var views = new (string Name, OfficeView View)[] { ("default", new(false, false)), ("flipx", new(true, false)), ("flipy", new(false, true)), ("flipxy", new(true, true)) };
+var views = new (string Name, OfficeView View)[] { ("default", new(false)), ("flipx", new(true)) };
 int bad = 0;
 foreach (var (name, view) in views)
     foreach (var (scene, minis) in new[] { ("busy", busy), ("idle", idle), ("full", full), ("empty", Array.Empty<Mini>()) })
@@ -57,8 +57,8 @@ foreach (var (name, view) in views)
     {
         ("limit", new[] { Seat(Codex, MiniPose.Game, "limit until 21:49"), Seat(Claude, MiniPose.Phone, "limit until 18:00"), Seat(Grok, MiniPose.Sleep, "limit reached") }),
         ("rest1", [Rest(Codex, OfficeLayout.Sofa(0), MiniPose.Sit, true), Rest(Claude, OfficeLayout.Sofa(1), MiniPose.Sleep, true), Rest(Grok, OfficeLayout.Coffee, MiniPose.Coffee)]),
-        ("rest2", [Rest(Codex, OfficeLayout.Window(view, true), MiniPose.Gaze), Rest(Claude, OfficeLayout.Whiteboard(view), MiniPose.Gaze), Idle(Grok, "idle") with { Pose = MiniPose.Stretch }]),
-        ("rest3", [Rest(Codex, OfficeLayout.Chat(view, false), MiniPose.Stand) with { Talk = true }, Rest(Claude, OfficeLayout.Chat(view, true), MiniPose.Stand), Rest(Grok, OfficeLayout.Sofa(0), MiniPose.Phone, true)]),
+        ("rest2", [Rest(Codex, OfficeLayout.Window(true), MiniPose.Gaze), Rest(Claude, OfficeLayout.Whiteboard, MiniPose.Gaze), Idle(Grok, "idle") with { Pose = MiniPose.Stretch }]),
+        ("rest3", [Rest(Codex, OfficeLayout.Chat(false), MiniPose.Stand) with { Talk = true }, Rest(Claude, OfficeLayout.Chat(true), MiniPose.Stand), Rest(Grok, OfficeLayout.Sofa(0), MiniPose.Phone, true)]),
     })
     {
         uint[] px = art.Render(minis, view, 0, 11, new Ambience(14, Season.None), rows);
@@ -73,36 +73,36 @@ foreach (var (name, view) in views)
     }
 
 // Play, and the cat.
-Mini Pair(AgentKind a, OfficeView view, bool second, MiniPose pose, int beat, int? hand = null)
+Mini Pair(AgentKind a, bool second, MiniPose pose, int beat, int? hand = null)
 {
-    var s = OfficeLayout.Chat(view, second);
+    var s = OfficeLayout.Chat(second);
     return new(a, s.X, s.Y, s.Facing, pose) { Beat = beat, Lead = !second, Hand = hand, Bubble = pose == MiniPose.Duel ? null : "idle" };
 }
 Animal On(double x, double y, double z, Facing f, AnimalPose pose, bool happy = false) => new(AnimalKind.Cat, x, y, z, f, pose) { Happy = happy };
 foreach (var (name, view) in views)
 {
-    var kneel = view.FlipY ? Facing.PlusY : Facing.PlusX;
+    const Facing kneel = Facing.PlusX;
     foreach (var (scene, minis, cat) in new (string, Mini[], Animal)[]
     {
-        ("play1", [Pair(Codex, view, false, MiniPose.Duel, 14, 0), Pair(Claude, view, true, MiniPose.Duel, 14, 2), Idle(Grok, "idle") with { Pose = MiniPose.Dance }], On(95, 19, 13.5, Facing.PlusY, AnimalPose.Sit)),
-        ("play2", [Pair(Codex, view, false, MiniPose.Ball, 4), Pair(Claude, view, true, MiniPose.Ball, 4), Idle(Grok, "idle") with { Pose = MiniPose.Juggle }], On(45, 109, 9, Facing.PlusX, AnimalPose.Sleep)),
-        ("play3", [Pair(Codex, view, false, MiniPose.HighFive, 5), Pair(Claude, view, true, MiniPose.HighFive, 5), new(Grok, 112, 92, kneel, MiniPose.Pet)], On(120, 84, 0, Facing.PlusX, AnimalPose.Sit, true)),
-        ("play4", [Rest(Codex, OfficeLayout.Sofa(0), MiniPose.Guitar, true), Rest(Claude, OfficeLayout.Plant, MiniPose.Water), Pair(Grok, view, true, MiniPose.Duel, 14, 1)], On(110, 70, 0, Facing.PlusX, AnimalPose.Walk)),
-        ("dog1", [Idle(Codex, "idle"), Rest(Claude, OfficeLayout.Coffee, MiniPose.Coffee), new(Grok, 112, 92, kneel, MiniPose.Pet)], On(120, 84, 0, Facing.PlusX, AnimalPose.Sit, true) with { Kind = AnimalKind.Dog }),
+        ("play1", [Pair(Codex, false, MiniPose.Duel, 14, 0), Pair(Claude, true, MiniPose.Duel, 14, 2), Idle(Grok, "idle") with { Pose = MiniPose.Dance }], On(95, 19, 13.5, Facing.PlusY, AnimalPose.Sit)),
+        ("play2", [Pair(Codex, false, MiniPose.Ball, 4), Pair(Claude, true, MiniPose.Ball, 4), Idle(Grok, "idle") with { Pose = MiniPose.Juggle }], On(45, 109, 9, Facing.PlusX, AnimalPose.Sleep)),
+        ("play3", [Pair(Codex, false, MiniPose.HighFive, 5), Pair(Claude, true, MiniPose.HighFive, 5), new(Grok, 142, 68, kneel, MiniPose.Pet)], On(150, 60, 0, Facing.PlusX, AnimalPose.Sit, true)),
+        ("play4", [Rest(Codex, OfficeLayout.Sofa(0), MiniPose.Guitar, true), Rest(Claude, OfficeLayout.Plant, MiniPose.Water), Pair(Grok, true, MiniPose.Duel, 14, 1)], On(110, 70, 0, Facing.PlusX, AnimalPose.Walk)),
+        ("dog1", [Idle(Codex, "idle"), Rest(Claude, OfficeLayout.Coffee, MiniPose.Coffee), new(Grok, 122, 126, kneel, MiniPose.Pet)], On(130, 118, 0, Facing.PlusX, AnimalPose.Sit, true) with { Kind = AnimalKind.Dog }),
         ("dog2", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle")], On(46, 80, 0, Facing.PlusX, AnimalPose.Sleep) with { Kind = AnimalKind.Dog }),
-        ("trick-scratch", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Scratch) with { Kind = AnimalKind.Dog }),
-        ("trick-roll", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Roll) with { Kind = AnimalKind.Dog }),
-        ("trick-spin", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Spin) with { Kind = AnimalKind.Dog }),
-        ("trick-bow", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Bow) with { Kind = AnimalKind.Dog }),
-        ("trick-chew", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Chew) with { Kind = AnimalKind.Dog }),
-        ("trick-bark", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Bark) with { Kind = AnimalKind.Dog }),
-        ("trick-howl", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Howl) with { Kind = AnimalKind.Dog }),
-        ("trick-beg", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Beg) with { Kind = AnimalKind.Dog }),
-        ("dog5", [Idle(Codex, "idle"), Idle(Claude, "idle"), new(Grok, 158, 66, kneel, MiniPose.Treat)], On(166, 58, 0, Facing.PlusY, AnimalPose.Beg) with { Kind = AnimalKind.Dog }),
-        ("dog6", [Idle(Codex, "idle"), Idle(Claude, "idle"), new(Grok, 158, 66, kneel, MiniPose.Throw)], On(100, 70, 0, Facing.MinusX, AnimalPose.Walk) with { Kind = AnimalKind.Dog, Ball = (120, 78, 20) }),
+        ("trick-scratch", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Scratch) with { Kind = AnimalKind.Dog }),
+        ("trick-roll", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Roll) with { Kind = AnimalKind.Dog }),
+        ("trick-spin", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Spin) with { Kind = AnimalKind.Dog }),
+        ("trick-bow", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Bow) with { Kind = AnimalKind.Dog }),
+        ("trick-chew", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Chew) with { Kind = AnimalKind.Dog }),
+        ("trick-bark", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Bark) with { Kind = AnimalKind.Dog }),
+        ("trick-howl", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Howl) with { Kind = AnimalKind.Dog }),
+        ("trick-beg", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Beg) with { Kind = AnimalKind.Dog }),
+        ("dog5", [Idle(Codex, "idle"), Idle(Claude, "idle"), new(Grok, 142, 68, kneel, MiniPose.Treat)], On(150, 60, 0, Facing.PlusY, AnimalPose.Beg) with { Kind = AnimalKind.Dog }),
+        ("dog6", [Idle(Codex, "idle"), Idle(Claude, "idle"), new(Grok, 142, 68, kneel, MiniPose.Throw)], On(100, 70, 0, Facing.MinusX, AnimalPose.Walk) with { Kind = AnimalKind.Dog, Ball = (120, 78, 20) }),
         ("dog7", [Idle(Codex, "idle"), Idle(Claude, "idle"), new(Grok, 138, 70, Facing.PlusX, MiniPose.Walk)], On(120, 70, 0, Facing.PlusX, AnimalPose.Walk) with { Kind = AnimalKind.Dog, Leash = (138, 70) }),
-        ("dog8", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Walk) with { Kind = AnimalKind.Dog, Carries = true }),
-        ("dog4", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(120, 78, 0, Facing.PlusX, AnimalPose.Sit) with { Kind = AnimalKind.Dog }),
+        ("dog8", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Walk) with { Kind = AnimalKind.Dog, Carries = true }),
+        ("dog4", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "")], On(46, 58, 0, Facing.PlusX, AnimalPose.Sit) with { Kind = AnimalKind.Dog }),
         ("dog3", [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle")], On(132, 70, 0, Facing.PlusX, AnimalPose.Walk) with { Kind = AnimalKind.Dog }),
     })
     {
@@ -114,16 +114,43 @@ foreach (var (name, view) in views)
                 if (art.HitsAnimal(x, y)) area[3]++;
                 else if (art.HitTest(x, y) is >= 0 and var i) area[i]++;
         for (int i = 0; i < 3; i++) if (area[i] < 200) { bad++; Console.WriteLine($"{name}/{scene}: {minis[i].Agent} has only {area[i]} clickable pixels"); }
-        // The desks turn their screens to the viewer in two views only; the cat avoids them in the others.
-        if (area[3] < 60 && !(view.FlipY && scene == "play1")) { bad++; Console.WriteLine($"{name}/{scene}: the cat has only {area[3]} clickable pixels"); }
+        if (area[3] < 60) { bad++; Console.WriteLine($"{name}/{scene}: the cat has only {area[3]} clickable pixels"); }
         Png.Write(Path.Combine(dir, $"{name}-{scene}.png"), px, W, H, 2);
     }
 }
 
+// The writer at the typewriter and the artist at the easel, at work and off duty, with everyone else around.
+Mini At(AgentKind a, MiniPose pose, string text) { var s = OfficeLayout.Seat(a); return new(a, s.X, s.Y, s.Facing, pose) { Seated = a != ComfyUI, Bubble = text }; }
+foreach (var (name, view) in views)
+    foreach (var (scene, moment, minis) in new[]
+    {
+        ("studio1", 60, new[] { Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle"), At(Ollama, MiniPose.Type, "writing"), At(ComfyUI, MiniPose.Paint, "painting") }),
+        ("studio2", 160, [Seat(Codex, MiniPose.Work, "thinking"), Seat(Claude, MiniPose.Work, "thinking"), Seat(Grok, MiniPose.Work, "thinking"), At(Ollama, MiniPose.Type, "writing"), At(ComfyUI, MiniPose.Paint, "painting")]),
+        ("studio3", 285, [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle"), At(Ollama, MiniPose.Type, "loading model"), At(ComfyUI, MiniPose.Retouch, "editing image")]),
+        ("studio4", 374, [Idle(Codex, "", true), Idle(Claude, "", true), Idle(Grok, "", true), At(Ollama, MiniPose.Type, "writing"), At(ComfyUI, MiniPose.Film, "making video")]),
+        ("studio5", 23, [Idle(Codex, "idle"), Idle(Claude, "idle"), Idle(Grok, "idle"), Idle(Ollama, "idle"), Idle(ComfyUI, "idle")]),
+        ("hobby1", 40, [Idle(Ollama, "idle") with { Pose = MiniPose.Read }, Idle(ComfyUI, "idle") with { Pose = MiniPose.Sketch }]),
+        ("hobby2", 100, [Idle(Ollama, "idle") with { Pose = MiniPose.Notes }, Idle(ComfyUI, "idle") with { Pose = MiniPose.Snap }]),
+        ("hobby3", 82, [Idle(Ollama, "idle") with { Pose = MiniPose.Recite, Talk = true }, Idle(ComfyUI, "idle") with { Pose = MiniPose.Snap }]),
+        ("hobby4", 5, [Rest(Ollama, OfficeLayout.Sofa(0), MiniPose.Read, true), Idle(ComfyUI, "idle") with { Pose = MiniPose.Frame }]),
+        ("wrap", 5, [At(Ollama, MiniPose.Done, "done"), At(ComfyUI, MiniPose.Done, "done")]),
+    })
+    {
+        uint[] px = art.Render(minis, view, 0, moment, new Ambience(14, Season.None), rows);
+        if (px.Any(p => p >> 24 is not (0 or 255))) { bad++; Console.WriteLine($"{name}/{scene}: partial alpha"); }
+        for (int i = 0; i < minis.Length; i++)
+        {
+            int area = 0;
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (art.HitTest(x, y) == i) area++;
+            if (area < 200) { bad++; Console.WriteLine($"{name}/{scene}: {minis[i].Agent} has only {area} clickable pixels"); }
+        }
+        Png.Write(Path.Combine(dir, $"{name}-{scene}.png"), px, W, H, 2);
+    }
+
 // Outside minis must be hidden by the wall, in every view.
 foreach (var (name, view) in views)
 {
-    var o = OfficeLayout.Outside(view);
+    var o = OfficeLayout.Outside;
     art.Render([new Mini(Claude, o.X, o.Y, o.Facing, MiniPose.Stand)], view, 0, 0);
     int seen = 0;
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (art.HitTest(x, y) == 0) seen++;
@@ -133,7 +160,7 @@ foreach (var (name, view) in views)
 // Walk-in, work, wait, done, idle and leave, at 8 frames a second.
 Directory.CreateDirectory(Path.Combine(dir, "anim"));
 var anim = views[0].View;
-var outside = OfficeLayout.Outside(anim);
+var outside = OfficeLayout.Outside;
 int frame = 0;
 void Emit(Mini m, double door)
 {

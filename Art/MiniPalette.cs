@@ -4,9 +4,9 @@ namespace AgentDesk.Art;
 internal sealed record Palette(uint Hoodie, uint Hair, uint Skin, uint Blush, uint Pants, uint Shoes, uint Accent,
     uint LogoMain, uint LogoLight, string[] Logo, string[] Front, string[] Back)
 {
-    public static Palette Of(AgentKind a) => a switch { AgentKind.Codex => Codex, AgentKind.Claude => Claude, _ => Grok };
+    public static Palette Of(AgentKind a) => a switch { AgentKind.Codex => Codex, AgentKind.Claude => Claude, AgentKind.Ollama => Ollama, AgentKind.ComfyUI => ComfyUI, _ => Grok };
 
-    // h/H/d hair, s/S skin, b blush, e eye, x accent, c/C/q hoodie.
+    // h/H/d hair, s/S skin, b blush, e eye, g glasses, x accent, c/C/q hoodie.
     private static readonly Palette Codex = new(0xFF26376B, 0xFF4A3130, 0xFFE8B48C, 0xFFE0937A, 0xFF4B5573, 0xFFE9EDF7, 0xFF5AA9FF,
         0xFF6FBAFF, 0xFFFFFFFF,
         [
@@ -124,6 +124,88 @@ internal sealed record Palette(uint Hoodie, uint Hair, uint Skin, uint Blush, ui
             ".hhhhhdhhhhh.",
             ".hdhhhhhhhdh.",
             "..dhddhddhd..",
+            "...SSSSSSS...",
+        ]);
+
+    // The writer: glasses and a pencil behind the ear.
+    private static readonly Palette Ollama = new(0xFF2E6F5E, 0xFF5B3B2E, 0xFFEDBF9A, 0xFFE59A84, 0xFF3D3A52, 0xFF8A4B32, 0xFF6FD8AE,
+        0xFFFFFFFF, 0xFF1B1830,
+        [
+            ".1...1.",
+            ".1...1.",
+            ".11111.",
+            ".12121.",
+            ".11111.",
+            ".11211.",
+            "..111..",
+        ],
+        [
+            "....hhhhhh...",
+            "..hhHHHhhhhh.",
+            ".hHHHhhhhhhhh",
+            ".hHhhhhhhhhhh",
+            "hhhhhhhshhhhh",
+            "xhhhggggsgggs",
+            "hxhsgesggsegs",
+            "hhxsgesggsegs",
+            "hhhsgggssgggs",
+            ".hsbsssssssb.",
+            "..ssssssssss.",
+            "...SSSSSSSS..",
+        ],
+        [
+            "....hhhhhh...",
+            "..hhHHHhhhhh.",
+            ".hHHHhhhhhhh.",
+            ".hHhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhhhhhhhhhx",
+            "hhhhhhhhhhhxh",
+            "hhhhhhhhhhxhh",
+            "hhhhhhhhhhhhh",
+            ".hhhhhhhhhhh.",
+            "..dhhdhhdhd..",
+            "...SSSSSSS...",
+        ]);
+
+    // The artist: a beret and two buns.
+    private static readonly Palette ComfyUI = new(0xFFF2CE3E, 0xFF4A2F57, 0xFFD79A73, 0xFFD97B6C, 0xFF3F4A8A, 0xFFF1EDF3, 0xFFFF6FB0,
+        0xFF2A3BD0, 0xFFFFFFFF,
+        [
+            "..1111.",
+            ".11111.",
+            "111....",
+            "11.....",
+            "111....",
+            ".11111.",
+            "..1111.",
+        ],
+        [
+            "...xxxxxxx...",
+            ".xxxxxxxxxxx.",
+            "xxxxxxxxxxxxx",
+            ".xxxxxxxxxxx.",
+            "hhHhhhhhhhhhh",
+            "hhhhhhshhhhsh",
+            "hhhssessssess",
+            "hhhssessssess",
+            "hhhssssssssss",
+            "hhsbsssssssb.",
+            ".h.sssssssss.",
+            "...SSSSSSSS..",
+        ],
+        [
+            "...xxxxxxx...",
+            ".xxxxxxxxxxx.",
+            "xxxxxxxxxxxxx",
+            ".xxxxxxxxxxx.",
+            "hhHhhhhhhhhhh",
+            "hhHhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            "hhhhhhhhhhhhh",
+            ".hhhhhhhhhhh.",
+            "..hddhddhdh..",
             "...SSSSSSS...",
         ]);
 

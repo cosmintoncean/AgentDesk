@@ -168,7 +168,7 @@ public sealed partial class OfficeArt
     private void DrawAnimal(Animal it, int tick)
     {
         Array.Clear(sprite);
-        var f = Turn(it.Facing);
+        var f = it.Facing;
         bool mirror = f is Facing.PlusY or Facing.MinusX;
         bool dog = it.Kind == AnimalKind.Dog;
         // Chasing its tail, the dog keeps turning round.
@@ -283,7 +283,7 @@ public sealed partial class OfficeArt
 
         if (it.Carries) { Fill(x0 + 17, top + 7, 3, 3, Tennis); Dot(x0 + 18, top + 7, 0xFFF4FFB8); }
 
-        var (wx, wy) = Turn(it.X, it.Y);
+        var (wx, wy) = (it.X, it.Y);
         int sx = (int)Math.Round(OriginX + wx - wy), ground = (int)Math.Round(OriginY + (wx + wy) / 2), row = ground - (int)Math.Round(it.Z);
         float near = (float)(wx + wy + it.Z) + 5;
         if (it.Z == 0) MiniShadow(sx, ground, (float)(wx + wy));
@@ -298,7 +298,7 @@ public sealed partial class OfficeArt
         hitId = 0;
         if (it.Pose == AnimalPose.Sleep && !it.Happy) DrawSnooze(sx + (mirror ? -8 : dog ? 7 : 2), row - (dog ? 13 : 9), near, tick);
         if (it.Pose == AnimalPose.Howl) Notes(sx, row - 16, near + 60, tick, 0xFFFFB45C);
-        if (it.Pose == AnimalPose.Bark && (tick / 3 & 1) == 0) Woof(sx + (mirror ? -13 : 13), row - 22, near + 60);
+        if (it.Pose == AnimalPose.Bark && (tick / 3 & 1) == 0) Label("woof", sx + (mirror ? -13 : 13), row - 22, near + 60, 0xFFFFFFFF);
         if (it.Leash is { } holder) Leash(sx + (mirror ? -4 : 4), row - 10, near + 8, holder);
         if (it.Ball is { } ball) TennisBall(ball.X, ball.Y, ball.Z);
         if (it.Happy) Hearts(sx + (mirror ? -4 : 4), row - (dog ? 21 : 15), near + 60, tick);
@@ -306,24 +306,10 @@ public sealed partial class OfficeArt
 
     private const uint Tennis = 0xFFC6E03A;
 
-    private void Woof(int cx, int y, float near)
-    {
-        const string text = "woof";
-        int w = TinyFont.Measure(text), x0 = cx - w / 2;
-        foreach (bool outline in new[] { true, false })
-            TinyFont.Draw(text, 0, 0, (px, py) =>
-            {
-                // Plot mirrors the picture, so the letters are laid out backwards first.
-                int x = x0 + (view.FlipX ? w - 1 - px : px);
-                if (!outline) { Plot(x, y + py, near + 1, 0xFFFFFFFF); return; }
-                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) Plot(x + dx, y + py + dy, near, Ink);
-            });
-    }
-
     /// <summary>From the collar to the mini's hand, sagging a little.</summary>
     private void Leash(int x0, int y0, float near, (double X, double Y) holder)
     {
-        var (hx, hy) = Turn(holder.X, holder.Y);
+        var (hx, hy) = (holder.X, holder.Y);
         int x1 = (int)Math.Round(OriginX + hx - hy), y1 = (int)Math.Round(OriginY + (hx + hy) / 2) - 8;
         // It ends behind the mini, as if held at the far side.
         float far = (float)(hx + hy) - 12;
@@ -337,7 +323,7 @@ public sealed partial class OfficeArt
 
     private void TennisBall(double x, double y, double z)
     {
-        var (wx, wy) = Turn(x, y);
+        var (wx, wy) = (x, y);
         int sx = (int)Math.Round(OriginX + wx - wy), ground = (int)Math.Round(OriginY + (wx + wy) / 2), row = ground - 2 - (int)Math.Round(z);
         for (int dx = -2; dx <= 2; dx++)
         {
