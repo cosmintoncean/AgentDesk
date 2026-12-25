@@ -11,41 +11,55 @@ public sealed partial class OfficeArt
 
     private void WritingDesk()
     {
-        Shadow(198, 51, 13, 8, false);
-        Box(187, 45, 0, 189, 47, 11, Shade(Walnut, .7));
-        Box(187, 55, 0, 189, 57, 11, Shade(Walnut, .7));
-        Box(200, 45, 0, 209, 57, 11, Shade(Walnut, .86));
-        PanelY(200, 209, 57, 0, 11, (x, up) => up == 5 ? Shade(Walnut, .6) : up is 2 or 8 && x is > 2 and < 6 ? 0xFFFFD27A : 0);
-        Box(186, 44, 11, 210, 58, 13, Walnut);
-        // Typewriter: a low keyboard on the writer's side and the body behind it.
-        Box(192, 46, 13, 204, 50, 15, Shade(Machine, .8));
-        Box(192, 50, 13, 204, 55, 18, Machine);
-        PanelY(192, 204, 55, 13, 18, (x, up) => up == 2 && x is > 2 and < 9 ? 0xFFFFE3A0 : 0);
+        Shadow(187, 13, 13, 12, false);
+        Shadow(187, 37, 8, 8, true);
+        Box(175, 4, 0, 177, 6, 11, Shade(Walnut, .7));
+        Box(175, 21, 0, 177, 23, 11, Shade(Walnut, .7));
+        Box(189, 4, 0, 199, 23, 11, Shade(Walnut, .86));
+        PanelY(189, 199, 23, 0, 11, (x, up) => up == 5 ? Shade(Walnut, .6) : up is 2 or 8 && x is > 3 and < 7 ? 0xFFFFD27A : 0);
+        Box(174, 3, 11, 200, 25, 13, Walnut);
+        // Typewriter: the body at the back, the keys on the writer's side.
+        Box(181, 9, 13, 195, 15, 18, Machine);
+        PanelY(181, 195, 15, 15, 18, (x, up) => up == 1 && x is > 3 and < 10 ? 0xFFFFE3A0 : 0);
+        Box(181, 15, 13, 195, 21, 15, Shade(Machine, .8));
+        Top(182, 16, 194, 20, 15, (x, y) => x % 3 == 2 ? 0 : White, .5f);
+        // Chair: four legs, a cushion, and a back with two slats on the near side.
+        foreach (var (x, y) in new[] { (180, 31), (192, 31), (180, 42), (192, 42) }) Box(x, y, 0, x + 2, y + 2, 5, Shade(Walnut, .7));
+        Box(180, 31, 4, 194, 44, 5, Walnut);
+        Box(181, 32, 5, 193, 42, 6, Machine);
         // Wastebasket.
-        Shadow(215, 54, 4, 4, true);
-        Box(212, 51, 0, 218, 57, 7, Steel);
-        Top(213, 52, 217, 56, 7.1, (_, _) => 0xFF2B2A40, .3f);
+        Shadow(208, 31, 4, 4, true);
+        Box(205, 28, 0, 211, 34, 7, Steel);
+        Top(206, 29, 210, 33, 7.1, (_, _) => 0xFF2B2A40, .3f);
     }
 
-    /// <summary>Behind the writer: four shelves of books, and a globe on top.</summary>
+    /// <summary>The back of the writer's chair. It is in front of whoever sits there.</summary>
+    private void ChairBack()
+    {
+        const float before = 14;
+        FaceY(180, 194, 44, 5, 16, (x, up) => x is < 2 or > 11 || up is 4 or 5 or 9 or 10 ? up == 10 ? Shade(Walnut, 1.3) : Walnut : 0, before);
+        FaceX(43, 44, 194, 5, 16, (_, _) => Shade(Walnut, .7), before);
+    }
+
+    /// <summary>Beside the writer: four shelves of books, and a globe on top.</summary>
     private void Bookcase()
     {
-        Shadow(199, 6, 19, 8, false);
-        Box(183, 1, 0, 215, 9, 38, Walnut);
+        Shadow(211, 6, 9, 8, false);
+        Box(203, 1, 0, 219, 9, 38, Walnut);
         uint[] spines = [0xFFE85D75, 0xFFF1EDF3, Machine, 0xFFFFD27A, 0xFF4F9BE8, Orange, Violet, 0xFF6FD8AE];
-        PanelY(183, 215, 9, 0, 38, (x, up) =>
+        PanelY(203, 219, 9, 0, 38, (x, up) =>
         {
             int row = up / 9, at = up % 9;
-            if (x is < 2 or > 29 || at < 2 || up > 35) return at == 1 || up == 36 ? Shade(Walnut, 1.15) : Walnut;
+            if (x is < 2 or > 13 || at < 2 || up > 35) return at == 1 || up == 36 ? Shade(Walnut, 1.15) : Walnut;
             int book = Hash(x / 2, row * 7 + 1);
             // A gap here and there, and books of different heights.
             if (book % 11 == 0 || at - 2 > 3 + book % 3) return Shade(Walnut, .45);
             return at == 4 && x % 2 == 0 ? Shade(spines[book % spines.Length], 1.2) : Shade(spines[book % spines.Length], x % 2 == 0 ? 1 : .82);
         });
-        Box(188, 3, 38, 192, 7, 39, Dark);
-        Box(187, 2, 40, 193, 8, 46, 0xFF4F9BE8);
-        PanelY(187, 193, 8, 40, 46, (x, up) => (x + up * 2) % 5 < 2 ? Leaf : 0);
-        for (int i = 0; i < 3; i++) Box(202 + i % 2, 2, 38 + i * 2, 211 + i % 2, 8, 40 + i * 2, spines[i * 2]);
+        Box(205, 3, 38, 209, 7, 39, Dark);
+        Box(204, 2, 39, 210, 8, 45, 0xFF4F9BE8);
+        PanelY(204, 210, 8, 39, 45, (x, up) => (x + up * 2) % 5 < 2 ? Leaf : 0);
+        for (int i = 0; i < 3; i++) Box(211 + i % 2, 2, 38 + i * 2, 217 + i % 2, 8, 40 + i * 2, spines[i * 2]);
     }
 
     /// <summary>The moving parts of the typewriter and the pile of finished pages.</summary>
@@ -54,27 +68,27 @@ public sealed partial class OfficeArt
         int page = tick / PageTicks, at = tick % PageTicks, line = Math.Min(at / LineTicks, PageLines - 1), key = at % LineTicks;
         // The carriage creeps along with every letter and flies back at the end of a line.
         int shift = !writing || at >= TypeTicks ? 0 : key < KeyTicks ? 3 - key * 6 / KeyTicks : -3 + (key - KeyTicks + 1) * 6 / (LineTicks - KeyTicks);
-        Box(190 + shift, 50, 18, 206 + shift, 53, 20, Dark);
-        Box(189 + shift, 51, 18.5, 190 + shift, 52, 19.5, Steel);
-        Box(206 + shift, 51, 18.5, 207 + shift, 52, 19.5, Steel);
+        Box(180 + shift, 10, 18, 196 + shift, 13, 20, Dark);
+        Box(179 + shift, 11, 18.5, 180 + shift, 12, 19.5, Steel);
+        Box(196 + shift, 11, 18.5, 197 + shift, 12, 19.5, Steel);
         int tall = !writing ? 4 : at < ThinkUntil ? 3 + line * 3 / 2 : at < TossUntil ? 0 : 2;
         if (tall > 0)
         {
-            Box(193 + shift, 51, 20, 203 + shift, 52, 20 + tall, Paper);
-            PanelY(193 + shift, 203 + shift, 52, 20, 20 + tall, (x, up) => writing && up % 2 == 0 && up < tall - 1 && x is > 0 and < 9 && Hash(up + page, x / 3) % 4 != 0 ? 0xFFB9B4C6 : 0);
+            Box(183 + shift, 11, 20, 193 + shift, 12, 20 + tall, Paper);
+            PanelY(183 + shift, 193 + shift, 12, 20, 20 + tall, (x, up) => writing && up % 2 == 0 && up < tall - 1 && x is > 0 and < 9 && Hash(up + page, x / 3) % 4 != 0 ? 0xFFB9B4C6 : 0);
         }
         // Every other page is good enough to keep.
         int kept = writing ? (page + (at >= TossUntil && page % 2 == 0 ? 2 : 1)) / 2 % 6 : 2;
-        for (int i = 0; i < kept; i++) Box(187 + (i & 1) * .7, 46, 13 + i, 192, 53, 14 + i, i % 2 == 0 ? Paper : Shade(Paper, .93));
+        for (int i = 0; i < kept; i++) Box(175 + (i & 1) * .7, 14, 13 + i, 180, 22, 14 + i, i % 2 == 0 ? Paper : Shade(Paper, .93));
         if (!writing) return;
         if (key >= KeyTicks && at < TypeTicks)
         {
-            var (sx, sy) = Screen(206, 52, 27);
+            var (sx, sy) = Screen(196, 12, 25);
             Label("ding", sx + 14, sy, 460, 0xFFFFE27A);
         }
         if (page % 2 == 1 && at >= ThinkUntil && at < TossUntil)
         {
-            double t = (at - ThinkUntil) / (double)(TossUntil - ThinkUntil - 1), x = 196 + (215 - 196) * t, y = 41 + (54 - 41) * t, z = 20 * (1 - t) + 7 * t + 46 * t * (1 - t);
+            double t = (at - ThinkUntil) / (double)(TossUntil - ThinkUntil - 1), x = 192 + (208 - 192) * t, y = 36 + (31 - 36) * t, z = 20 * (1 - t) + 7 * t + 46 * t * (1 - t);
             var (sx, sy) = Screen(x, y, z);
             var (wx, wy) = (x, y);
             for (int dy = -3; dy <= 3; dy++)
@@ -198,10 +212,13 @@ public sealed partial class OfficeArt
         switch (m.Pose)
         {
             case MiniPose.Type:
-                Bent(Mid - 7, cloth, Mid - 6);
-                if (Thinks(now)) { Fill(Mid + 6, body + 1, 2, 4, shade); Fill(Mid + 4, body, 3, 2, shade); Fill(Mid + 2, body - 2, 3, 2, skin); }
+                // Seen from behind: only the outer edge of the hands shows.
+                int beat = Types(now) ? tick & 1 : 0;
+                Fill(Mid - 7, body + 1, 2, 6, cloth);
+                Fill(Mid - 7, body + 4 + beat, 1, 3, skin);
+                if (Thinks(now)) { Fill(Mid + 6, body - 2, 2, 6, shade); Fill(Mid + 6, body - 5 + (tick / 3 & 1), 2, 3, skin); }
                 else if (now % PageTicks is >= ThinkUntil and < TossUntil) { Fill(Mid + 6, body - 5, 2, 8, shade); Fill(Mid + 6, body - 7, 2, 2, skin); }
-                else { int press = Types(now) ? tick & 1 : 0; Fill(Mid - 5, body + 7 + press, 3, 2, skin); Fill(Mid + 6, body + 1, 2, 6, shade); Fill(Mid + 3, body + 8 - press, 3, 2, skin); }
+                else { Fill(Mid + 6, body + 1, 2, 6, shade); Fill(Mid + 7, body + 5 - beat, 1, 3, skin); }
                 break;
             case MiniPose.Paint or MiniPose.Retouch:
                 Bent(Mid - 7, cloth, Mid - 9);

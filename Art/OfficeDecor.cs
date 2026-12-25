@@ -98,9 +98,9 @@ public sealed partial class OfficeArt
 
     private void SeasonalFurniture()
     {
-        if (ambience.Season == Season.Winter) Tree(206, 150);
-        else Plant(208, 152, .8);
-        if (ambience.Season == Season.Halloween) { Pumpkin(12, 150, 6); Pumpkin(22, 156, 4); }
+        if (ambience.Season == Season.Winter) Tree(180, 150);
+        else Plant(180, 152, .8);
+        if (ambience.Season == Season.Halloween) { Pumpkin(160, 152, 6); Pumpkin(150, 156, 4); }
     }
 
     private void Tree(int x, int y)

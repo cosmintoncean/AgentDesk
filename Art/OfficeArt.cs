@@ -69,7 +69,7 @@ public static class OfficeLayout
     /// <summary>Where an agent works. The artist stands there.</summary>
     public static Spot Seat(AgentKind a) => a switch
     {
-        AgentKind.Ollama => new(198, 36, Facing.PlusY),
+        AgentKind.Ollama => new(187, 36, Facing.MinusY),
         AgentKind.ComfyUI => new(212, 124, Facing.MinusX),
         _ => new(StationX(a), 36, Facing.MinusY),
     };
@@ -88,7 +88,7 @@ public static class OfficeLayout
 
     public static Spot Sofa(int seat) => new(21, seat == 0 ? 104 : 122, Facing.PlusX);
 
-    public static Spot Coffee => new(162, 135, Facing.PlusY);
+    public static Spot Coffee => new(29, 143, Facing.PlusX);
 
     /// <summary>Between two desks, in front of a window.</summary>
     public static Spot Window(bool second) => new(second ? 122 : 70, 32, Facing.MinusY);
@@ -117,13 +117,10 @@ public static class OfficeLayout
         }
         // Stools stand between the seat and the desk only, so leaving a seat straight to the aisle is clear.
         // The sofa is reached from the gap between it and the coffee table.
-        // The writer sits behind the typewriter, and gets there past the end of the last computer desk.
-        const double gap = 30, side = 178;
-        bool Study(Spot s) => s is { X: > side, Y: < 58 };
+        const double gap = 30;
         bool Sofa(Spot s) => s is { X: < 24, Y: > 88 };
         if (Sofa(from)) Go(gap, from.Y);
-        if (Study(from)) Go(side, from.Y);
-        double x = Sofa(to) ? gap : Study(to) ? side : to.X;
+        double x = Sofa(to) ? gap : to.X;
         Go(points[^1].X, AisleY);
         Go(x, AisleY);
         Go(x, to.Y);
@@ -187,6 +184,7 @@ public sealed partial class OfficeArt
 
         foreach (AgentKind agent in OfficeLayout.Desks)
             Screen(agent, minis.FirstOrDefault(m => m.Agent == agent && m.Seated)?.Pose, tick);
+        ChairBack();
         Typewriter(minis.Any(m => m.Pose == MiniPose.Type), tick);
         Picture(minis.FirstOrDefault(m => m.Pose is MiniPose.Paint or MiniPose.Retouch or MiniPose.Film)?.Pose, tick);
         foreach (var m in minis)
@@ -510,18 +508,20 @@ public sealed partial class OfficeArt
         Box(42, 115, 8, 46, 119, 12, Orange);
     }
 
+    /// <summary>Against the left wall, past the sofa, with its doors to the room.</summary>
     private void Kitchenette()
     {
-        Shadow(169, 152, 20, 10, false);
-        Box(152, 145, 0, 186, 159, 13, White);
-        PanelY(152, 186, 159, 0, 13, (x, up) => up < 2 ? Dark : x is 11 or 22 ? 0xFFB6B0C4 : up == 9 && x % 11 is > 3 and < 8 ? Steel : 0);
-        Box(151, 144, 13, 187, 160, 15, 0xFF6D5A8E);
-        Box(156, 147, 15, 166, 155, 26, Dark);
-        PanelY(157, 165, 155, 16, 25, (x, up) => up == 7 ? (x is 1 or 3 ? Orange : 0xFF8D93A8) : up is > 0 and < 5 && x is > 1 and < 6 ? 0xFF0F0E19 : 0);
-        Box(159, 155, 15, 162, 158, 18, White);
-        Box(171, 149, 15, 174, 152, 19, Orange);
-        Box(176, 149, 15, 179, 152, 19, 0xFF4F9BE8);
-        Box(173, 154, 15, 176, 157, 19, Violet);
+        Shadow(10, 151, 10, 13, false);
+        Box(1, 139, 0, 15, 163, 13, White);
+        PanelX(139, 163, 15, 0, 13, (along, up) => up < 2 ? Dark : along is 8 or 16 ? 0xFFB6B0C4 : up == 9 && along % 8 is > 2 and < 6 ? Steel : 0);
+        Box(0, 138, 13, 16, 164, 15, 0xFF6D5A8E);
+        // Coffee machine with a cup under the spout.
+        Box(2, 151, 15, 10, 161, 26, Dark);
+        PanelX(152, 160, 10, 16, 25, (along, up) => up == 7 ? (along is 1 or 3 ? Orange : 0xFF8D93A8) : up is > 0 and < 5 && along is > 1 and < 6 ? 0xFF0F0E19 : 0);
+        Box(10, 155, 15, 13, 158, 18, White);
+        Box(4, 140, 15, 7, 143, 19, Orange);
+        Box(4, 145, 15, 7, 148, 19, 0xFF4F9BE8);
+        Box(9, 142, 15, 12, 145, 19, Violet);
     }
 
     private void Plant(int x, int y, double k)

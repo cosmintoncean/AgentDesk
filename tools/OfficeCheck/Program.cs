@@ -477,8 +477,8 @@ foreach (var view in new OfficeView[] { new(false) })
 {
     var sim = new OfficeSim(seed) { Pet = animal };
     sim.View = view;
-    (double X0, double Y0, double X1, double Y1, string Name)[] furniture = [(4, 90, 16, 136, "sofa"), (37, 102, 53, 124, "table"), (152, 145, 186, 159, "kitchen"),
-        (186, 44, 210, 58, "writing desk"), (183, 1, 215, 9, "bookcase"), (192, 113, 198, 135, "easel"), (22, 3, 66, 26, "desk 1"), (74, 3, 118, 26, "desk 2"), (126, 3, 170, 26, "desk 3")];
+    (double X0, double Y0, double X1, double Y1, string Name)[] furniture = [(4, 90, 16, 136, "sofa"), (37, 102, 53, 124, "table"), (1, 139, 15, 163, "kitchen"),
+        (174, 3, 200, 25, "writing desk"), (203, 1, 219, 9, "bookcase"), (205, 28, 211, 34, "wastebasket"), (192, 113, 198, 135, "easel"), (22, 3, 66, 26, "desk 1"), (74, 3, 118, 26, "desk 2"), (126, 3, 170, 26, "desk 3")];
     foreach (var a in Enum.GetValues<AgentKind>()) sim.SetStatus(a, new(AgentState.Idle, null, "proj", LocalStudio.Covers(a) ? 1 : 2));
     var seen = new HashSet<(MiniPose, bool)>();
     var clash = new HashSet<string>();
